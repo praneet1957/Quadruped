@@ -18,7 +18,7 @@ namespace Model{
         std::string name;
         std::string parent_body;
         std::string child_body;
-        float friction;              //  F, T depending on the joiny
+        double friction;              //  F, T depending on the joiny
         JointType type;
     }
 
@@ -27,16 +27,22 @@ namespace Model{
         Eigen::Vector3d COM;         // x_, y_, z_
         Eigen::Vector3d dim;         // Dx, Dy, Dz
         std::string name;
-        float mass;
+        double mass;
     }
 
     struct Robot {
-        std::unordered_set<Body> components;
+        std::unordered_set<Body> bodies;
         std::unordered_set<Joint> joints;
         std::string name;    
         Eigen::Matrix4d T;         //  from world 
+        std::vector<int> robot_graph;  // parent to child structure
     }
 
+    struct Site{
+        Body body;
+        Eigen::Vector3d pose;
+        Eigen::Quaterion4d orientation;
+    }
 }
 
 
