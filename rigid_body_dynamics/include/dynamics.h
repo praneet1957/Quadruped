@@ -43,8 +43,19 @@ namespace Dynamics{
                 const Eigen::VectorXd& qddot);
     
             // Mass matrix M(q)
-            Eigen::MatrixXd massMatrix(const Eigen::VectorXd& q);
+            Eigen::MatrixXd massMatrix(
+                const Eigen::VectorXd& q);
 
+            // Obtain site pos
+            Eigen::Matrix4d obtainSitePose(
+                Model::Robot &robot,
+                const Eigen::VectorXd& qpos, 
+                const Site& site);
+
+            // Forward each joint
+            void forward(
+                Model::Robot &robot, 
+                const Eigen::VectorXd& qpos);
 
         private:
             Model::Robot robot;
