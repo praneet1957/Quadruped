@@ -10,39 +10,57 @@ namespace Model{
         Prismatic,
         Fixed,
         Free
-    }
+    };
 
     struct Joint {
-        Eigen::Vector3d axis;        // Ax_,Ay_,Az
-        Eigen::Matrix4d T;           // T from child to parent p_T_c
-        std::string name;
-        std::string parent_body;
-        std::string child_body;
-        double friction;              //  F, T depending on the joiny
+        int id;
+        int parent_body_id;
+        int child_body_id;
+        int dof_idx;
         JointType type;
-    }
+
+        std::string name;
+        Eigen::Matrix4d T;            // T from child to parent p_T_c at q=0
+        Utils::Twist screw_axis;      // [v,w]
+        Eigen::Matrix4d T_curr;       // T from child to parent p_T_c
+
+        double friction=0.0;          // F, T depending on the joint
+        double q_min, q_max;          // range of q, need not be set 
+
+    };
 
     struct Body {
+        int id;
+        double mass;
+        std::string name;
+
         Eigen::Matrix3d I;           
         Eigen::Vector3d COM;         // x_, y_, z_
         Eigen::Vector3d dim;         // Dx, Dy, Dz
-        std::string name;
-        double mass;
-    }
 
-    struct Robot {
-        std::unordered_set<Body> bodies;
-        std::unordered_set<Joint> joints;
-        std::string name;    
-        Eigen::Matrix4d T;         //  from world 
-        std::vector<int> robot_graph;  // parent to child structure
-    }
+    };
 
     struct Site{
         Body body;
-        Eigen::Vector3d pose;
-        Eigen::Quaterion4d orientation;
-    }
+        Eigen::Matrix4d T            // in body frame
+    };
+
+    struct KinematicNode {
+        int parent_body_id;          // -1 if root
+        int joint_id;                // joint connecting this body to parent
+    };
+
+    struct Robot {
+        int root_id;
+        int dof;
+        std::string name;    
+
+        std::unordered_map<int, Body> bodies;  // the map between body id's and their struct
+        std::unordered_map<int, Joint> joints; // the map between joint id's and their struct
+        std::unordered_map<int, KinematicNode> graph;   // body_id → node
+    };
+
+ 
 }
 
 
