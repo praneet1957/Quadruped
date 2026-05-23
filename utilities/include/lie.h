@@ -84,10 +84,13 @@ inline Utils::Twist vee(const Utils::se3& Xi) {
 
 
 inline Utils::Adjoint Adj(const Utils::SE3 &T){
-
-
-
-
+    Eigen::Matrix3d R        = T.topLeftCorner<3,3>();
+    Eigen::Vector3d p        = T.topRightCorner<3,1>();
+    Utils::Adjoint adj       = Utils::Adjoint::Identity();
+    adj.topLeftCorner<3,3>()     = R;                   // linear-linear
+    adj.topRightCorner<3,3>()    = Utils::skew(p) * R;  // linear-angular coupling
+    adj.bottomRightCorner<3,3>() = R;                   // angular-angular
+    return adj;
 }
 
 
