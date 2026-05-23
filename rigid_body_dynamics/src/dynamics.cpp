@@ -48,11 +48,57 @@ void RigidBodyDynamics::forward(Model::Robot &robot, const Eigen::VectorXd& qpos
 
             case Model::JointType::Free:
                 joint.T_current = joint.T 
-                                * Lie::expMap(qpos.segment<6>(joint.dof_index), 1.0);
+                                * Utils::SE3::expMap(qpos.segment<6>(joint.dof_index), 1.0);
                 break;
 
         }
     }
+}
+
+void RigidBodyDynamics::computeKinematicJacobian(Model::Robot &robot, const Eigen::VectorXd& qpos, const Site& site){
+    // Jacobian x_dot = Jq_dot
+    
+    Model::Robot robo = robot;
+    forward(robot, qpos);
+
+    Eigen::MatrixXd J = Eigen::MatrixXd::Zero(6, robot.dof);
+
+    // need them root→site order for world_T_joint computation
+    std::vector<int> chain;
+    int current_id = site.body_id;
+
+    while (current_id != robot.root_id) {
+        const auto& node = robot.graph.at(current_id);
+        chain.push_back(node.joint_id);
+        current_id = node.parent_body_id;
+    }
+    std::reverse(chain.begin(), chain.end());
+
+    Eigen::Matrix4d world_T_joint = Eigen::Matrix4d::Identity();
+
+    for(int joint_id : chain){
+
+        const auto& joint = robot.joints.at(joint_id);
+
+        world_T_joint = world_T_joint * joint.T_current;
+        Model::Twist col = Utils::Adj(world_T_joint) * joint.screw_axis;
+
+        J.col(joint.dof_index) = col;
+    }
+}
+
+
+void RigidBodyDynamics::forwardDynamics(const Eigen::VectorXd& q, const Eigen::VectorXd& qdot,  const Eigen::VectorXd& tau){
+    
+
+
+
+
+
+
+
+
+
 }
 
 
