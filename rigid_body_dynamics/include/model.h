@@ -60,7 +60,12 @@ namespace Model{
         std::unordered_map<int, KinematicNode> graph;   // body_id → node
     };
 
+    // TO:DO know a way to obtain max joint dof pose
  
+    void rootToSiteChain(const Model::Robot &robot, const Site& site, std::vector<int> id_chain);
+
+    void computeSpatialMatrix(const Model::Robot &robot, const int body_id, Eigen::Matrix<double,6,6>& I_spatial);
+
 }
 
 

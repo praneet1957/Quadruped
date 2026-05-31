@@ -10,22 +10,24 @@ namespace Dynamics{
     class RigidBodyDynamics {
 
         public:
-            RigidBodyDynamics();
+            RigidBodyDynamics(Model::Robot robot){
+                robot = robot;
+            }
 
             ~RigidBodyDynamics();
 
             Eigen::Matrix4d forwardKinematics(
-                Robot &robot,
+                Model::Robot &robot,
                 const Eigen::VectorXd& qpos,
                 const Site& site);
 
             Eigen::VectorXd InverseKinematics(
-                Robot &robot,
+                Model::Robot &robot,
                 const Site& site,
                 const Eigen::Matrix4d& final_pose);
 
             Eigen::MatrixXd computeKinematicJacobian(
-                Robot &robot,
+                Model::Robot &robot,
                 const Eigen::VectorXd& qpos,
                 const Site& site);
 
@@ -33,14 +35,18 @@ namespace Dynamics{
             Eigen::VectorXd forwardDynamics(
                 const Eigen::VectorXd& q, 
                 const Eigen::VectorXd& qdot, 
-                const Eigen::VectorXd& tau);
+                const Eigen::VectorXd& tau,
+                const Eigen::VectorXd& F_ext
+            );
 
             // Recursive Newton-Euler (inverse dynamics)
             // Input: q, qdot, qddot → Output: joint torques
             Eigen::VectorXd inverseDynamics(
                 const Eigen::VectorXd& q,
                 const Eigen::VectorXd& qdot,
-                const Eigen::VectorXd& qddot);
+                const Eigen::VectorXd& qddot,
+                const Eigen::VectorXd& F_ext
+            );
     
             // Mass matrix M(q)
             Eigen::MatrixXd massMatrix(
@@ -58,7 +64,8 @@ namespace Dynamics{
                 const Eigen::VectorXd& qpos);
 
         private:
-            Model::Robot robot;
+            Model::Robot robot; 
+            double gravity;
 
             // Gradient of forward kinematics w.r.t q
             // Essential for MPC
