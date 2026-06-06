@@ -1,8 +1,10 @@
 #ifndef MODEL
 #define MODEL
-#include <Eigen/Dense>
-#include <vector>
-#include <string>
+#include "utilities"
+
+
+// The axis frames are such that the revolute is assumed to be around z,
+// and prismatic along x
 
 namespace Model{
     enum class JointType {
@@ -26,6 +28,12 @@ namespace Model{
 
         double friction=0.0;          // F, T depending on the joint
         double q_min, q_max;          // range of q, need not be set 
+        double q;
+
+        void update(const double& q_val = 0.0){
+           q = q_val
+           T_curr =  T * Utils::expMap(screw_axis, q);
+        }
 
     };
 
@@ -34,10 +42,10 @@ namespace Model{
         double mass;
         std::string name;
 
+        // body_origin = [0, 0, 0] at the COM of the body
         Eigen::Matrix3d I;           
-        Eigen::Vector3d COM;         // x_, y_, z_
-        Eigen::Vector3d dim;         // Dx, Dy, Dz
-
+        Eigen::Vector3d bb_dim;      // Dx, Dy, Dz
+        Eigen::Matrix4d T_joint_body;
     };
 
     struct Site{
@@ -46,7 +54,7 @@ namespace Model{
     };
 
     struct KinematicNode {
-        int parent_body_id;          // -1 if root
+        int parent_body_id;          // parent body id if root then root id
         int joint_id;                // joint connecting this body to parent
     };
 

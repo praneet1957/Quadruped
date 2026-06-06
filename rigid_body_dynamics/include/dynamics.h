@@ -1,13 +1,10 @@
 #ifndef DYNAMICS
 #define DYNAMICS
-#include <Eigen/Dense>
-#include <vector>
-#include <string>
+
 #include "model.h"
+#include "utilities"
 
-namespace Dynamics{
-
-    class RigidBodyDynamics {
+namespace Dynamics{                                                                                          class RigidBodyDynamics {
 
         public:
             RigidBodyDynamics(Model::Robot robot){

@@ -38,16 +38,11 @@ void RigidBodyDynamics::forward(Model::Robot &robot, const Eigen::VectorXd& qpos
 
             case Model::JointType::Revolute:
             case Model::JointType::Prismatic:
-                joint.T_current = joint.T 
-                                * Utils::SE3::expMap(joint.screw_axis, joint.q);
-                break;
-
-            case Model::JointType::Fixed:
-                joint.T_current = joint.T;   // no motion, just copy
+                joint.update(qpos[joint.dof_idx]);
                 break;
 
             case Model::JointType::Free:
-                joint.T_current = joint.T 
+                joint.update = joint.T 
                                 * Utils::SE3::expMap(qpos.segment<6>(joint.dof_index), 1.0);
                 break;
 
@@ -73,7 +68,7 @@ Eigen::MatrixXd RigidBodyDynamics::computeKinematicJacobian(Model::Robot &robot,
 
         const auto& joint = robot.joints.at(joint_id);
 
-        world_T_joint = world_T_joint * joint.T_current;
+        world_T_joint = world_T_joint * joint.T_curr;
         Model::Twist col = Utils::Adj(world_T_joint) * joint.screw_axis;
 
         J.col(joint.dof_index) = col;
@@ -132,9 +127,9 @@ Eigen::VectorXd RigidBodyDynamics::inverseDynamics(const Eigen::VectorXd& q, con
             auto &V_dot_prev  = V_dot[:,parent_joint_dof_idx];
         }
 
-        V_cur                = joint.screw_axis*qdot[joint.dof_idx] + Utils::Adj(joint.T).transpose()*V_prev; 
-        Utils::SE3 V_i       = Utils::hat(V_cur) 
-        V_dot_cur            = joint.screw_axis*qddot[joint.dof_idx] + Utils::Adj(joint.T).transpose()*V_dot_prev + Utils::Adj(V_i)*joint.screw_axis*qdot[joint.dof_idx];
+        V_cur                = joint.screw_axis*qdot[joint.dof_idx] + Utils::Adj(joint.T_curr).transpose()*V_prev; 
+        Utils::SE3 V_i       = Utils::hat(V_cur);
+        V_dot_cur            = joint.screw_axis*qddot[joint.dof_idx] + Utils::Adj(joint.T_curr).transpose()*V_dot_prev + Utils::Adj(V_i)*joint.screw_axis*qdot[joint.dof_idx];
         parent_joint_dof_idx = joint.dof_idx;
     }
 
