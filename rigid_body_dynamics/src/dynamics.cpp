@@ -132,11 +132,8 @@ Eigen::VectorXd RigidBodyDynamics::inverseDynamics(const Eigen::VectorXd& q, con
         Eigen::Matrix<double,6,6> I_spatial ;
         computeSpatialMatrix(robot, body_id, I_spatial);
         F.col(body_id)              = Utils::Adj(joint.T).transpose()*F.col(j+1)+ I_spatial*V_dot.col(body_id) - Utils::Adj(V_i)*I_spatial*V.col(body_id);
-        tau.segment(joint.dof_idx.front(), joint.dof_idx.back())          = F[:,joint.dof_idx].transpose()*joint.screw_axis;
+        tau.segment(joint.dof_idx.front(), joint.dof_idx.back())          = F.col(body_id).transpose()*joint.screw_axis;
     }
 
     return tau;
 }
-
-
-
