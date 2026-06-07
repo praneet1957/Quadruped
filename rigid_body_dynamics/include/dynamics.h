@@ -7,8 +7,8 @@
 namespace Dynamics{                                                                                          class RigidBodyDynamics {
 
         public:
-            RigidBodyDynamics(Model::Robot robot){
-                robot = robot;
+            RigidBodyDynamics(Model::Robot& robo){
+                robot = robo;
             }
 
             ~RigidBodyDynamics();

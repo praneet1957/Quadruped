@@ -18,21 +18,25 @@ namespace Model{
         int id;
         int parent_body_id;
         int child_body_id;
-        int dof_idx;
+        int DOF;
+        std::vector<int> dof_idx;
         JointType type;
 
         std::string name;
-        Eigen::Matrix4d T;            // T from child to parent p_T_c at q=0
-        Utils::Twist screw_axis;      // [v,w]
-        Eigen::Matrix4d T_curr;       // T from child to parent p_T_c
+        Eigen::Matrix4d T;                          // T from child to parent p_T_c at q=0
+        Eigen::MatrixXd screw_axis;                 // S = [[v,w]]
+        Eigen::Matrix4d T_curr;                     // T from child to parent p_T_c
 
-        double friction=0.0;          // F, T depending on the joint
-        double q_min, q_max;          // range of q, need not be set 
-        double q;
+        std::vector<double> friction;               // F, T depending on the joint
+        std::vector<double> q_min, q_max;           // range of q, need not be set 
+        std::vector<double> q;
 
-        void update(const double& q_val = 0.0){
-           q = q_val
-           T_curr =  T * Utils::expMap(screw_axis, q);
+        void update(const Eigen::VectorXd& q_val){
+            T_curr = T;
+            for(int i = 0; i < DOF; i++){
+                q[i] = q_val[dof_idx[i]];
+                T_curr =  T_curr * Utils::expMap(screw_axis.col(i), q[i]);
+            }
         }
 
     };
