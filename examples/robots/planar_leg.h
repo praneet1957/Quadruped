@@ -2,133 +2,161 @@
 
 #include "model.h"
 #include "dynamics.h"
-#include "utilities"
+#include "utilities.h"
+
+Model::Robot buildPlanarLeg() {
+    // define the robot
+    Model::Robot planar_leg;
+    planar_leg.dof     = 8;    // 6 free + 1 hip + 1 ankle
+    planar_leg.root_id = -1;
+    planar_leg.name    = "2D_Leg";
+
+    // Upper Leg
+    Model::Body upper_leg;
+    upper_leg.id       = 0;
+    upper_leg.mass     = 1.0;
+    upper_leg.bb_dim   << 0.05 , 0.05, 0.5; 
+    upper_leg.name     = "thigh";
+    {
+        double r           = upper_leg.bb_dim[0]/2 ;
+        double h           = upper_leg.bb_dim[2];
+        upper_leg.I        << upper_leg.mass * (h * h / 12 + r * r / 4) , 0.0 , 0.0 ,
+                        0.0 , upper_leg.mass * (h * h / 12 + r * r / 4) , 0.0 ,
+                        0.0 , 0.0 , upper_leg.mass * (r * r / 2);
+
+        upper_leg.T_joint_body     = Eigen::Matrix4d::Identity();
+        Eigen::Vector3d p(0.0, 0.0, h/2.0);
+        upper_leg.T_joint_body.topLeftCorner<3,3>()  = Utils::Ry(-M_PI/2);
+        upper_leg.T_joint_body.topRightCorner<3,1>() = -Utils::Ry(-M_PI/2)*p;
+    }
+    planar_leg.bodies[upper_leg.id] = upper_leg;
 
 
-// define the robot
-Model::Robot planar_leg;
-planar_leg.dof     = 3;
-planar_leg.root_id = -1;
-planar_leg.name    = "2D_Leg"
+    // Lower Leg
+    Model::Body lower_leg;
+    lower_leg.id       = 1;
+    lower_leg.mass     = 0.75;
+    lower_leg.bb_dim   << 0.04 , 0.04, 0.5; 
+    lower_leg.name     = "shin";
+    {
+        double r           = lower_leg.bb_dim[0]/2 ;
+        double h           = lower_leg.bb_dim[2];
+        lower_leg.I        << lower_leg.mass * (h * h / 12 + r * r / 4) , 0.0 , 0.0 ,
+                            0.0 , lower_leg.mass * (h * h / 12 + r * r / 4) , 0.0 ,
+                            0.0 , 0.0 , lower_leg.mass * (r * r / 2);
+        lower_leg.T_joint_body     = Eigen::Matrix4d::Identity();
+        Eigen::Vector3d p(0.0 , 0.0 , h/2);
+        lower_leg.T_joint_body.topLeftCorner<3,3>() = Utils::Ry(-M_PI/2);
+        lower_leg.T_joint_body.topRightCorner<3,1>() = -Utils::Ry(-M_PI/2)*p;
+    }
+    planar_leg.bodies[lower_leg.id] = lower_leg;
 
-// Upper Leg
-Model::Body upper_leg;
-upper_leg.id       = 0;
-upper_leg.mass     = 1.0;
-upper_leg.bb_dim   << 0.05 , 0.05, 0.5; 
-upper_leg.name     = "thigh";
-{
-    double r           = upper_leg.bb_dim[0]/2 ;
-    double h           = upper_leg.bb_dim[2];
-    upper_leg.I        << upper_leg.mass * (h * h / 12 + r * r / 4) , 0.0 , 0.0 ,
-                      0.0 , upper_leg.mass * (h * h / 12 + r * r / 4) , 0.0 ,
-                      0.0 , 0.0 , upper_leg.mass * (r * r / 2);
+    // Foot
+    Model::Body foot;
+    foot.id       = 2;
+    foot.mass     = 0.25;
+    foot.bb_dim   << 0.1 , 0.1, 0.025; 
+    foot.name     = "foot";
+    {
+        double l      = foot.bb_dim[0];
+        double w      = foot.bb_dim[1];
+        double h      = foot.bb_dim[2];
+        foot.I        << foot.mass * (w * w / 12 ) , 0.0 , 0.0 ,
+                            0.0 , foot.mass * (l * l / 12) , 0.0 ,
+                            0.0 , 0.0 , foot.mass * ((l * l + w * w )/ 12);
+        foot.T_joint_body     = Eigen::Matrix4d::Identity();
+        Eigen::Vector3d p(0.0 , 0.0 , h/2);
+        foot.T_joint_body.topLeftCorner<3,3>()  = Utils::Rx(M_PI/2);
+        foot.T_joint_body.topRightCorner<3,1>() = -Utils::Rx(M_PI/2)*p;
 
-    upper_leg.T_joint_body     = Eigen::Matrix4d::Identity();
-    Eigen::Vector3d p  << 0.0 , 0.0 , h/2;
-    upper_leg.T_joint_body.topLeftCorner<3,3>()  << Utils::Ry(-M_PI/2);
-    upper_leg.T_joint_body.topRightCorner<3,1>() << -Utils::Ry(-M_PI/2)*p;
+    }
+    planar_leg.bodies[foot.id] = foot;
+
+    // free joint to world
+    Model::Joint hip;
+    hip.id             = 0;        
+    hip.name           = "hip";
+    hip.parent_body_id = planar_leg.root_id;        // robot route
+    hip.child_body_id  = 0;                         // thigh body
+    hip.type           = Model::JointType::Free;
+    hip.T              = Eigen::Matrix4d::Identity();
+    hip.T_curr         = hip.T;   // initialise to rest pose
+    hip.friction       = {0.0,0.0,0.0,0.0,0.0,0.0};
+    hip.DOF            = 6;
+    hip.dof_idx        = {0,1,2,3,4,5};
+    hip.q_min = {
+        -std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity()
+    };
+
+    hip.q_max = {
+        std::numeric_limits<double>::infinity(),
+        std::numeric_limits<double>::infinity(),
+        std::numeric_limits<double>::infinity(),
+        std::numeric_limits<double>::infinity(),
+        std::numeric_limits<double>::infinity(),
+        std::numeric_limits<double>::infinity()
+    };
+
+    hip.q   = std::vector<double>(6,0.0);
+    hip.screw_axis.resize(6,6);
+    hip.screw_axis.setIdentity();
+
+    planar_leg.joints[hip.id]           = hip;
+    planar_leg.graph[hip.child_body_id] = {hip.parent_body_id, hip.id};
+
+    double l_thigh = planar_leg.bodies[0].bb_dim[2];
+    double l_lower = planar_leg.bodies[1].bb_dim[2];
+
+    // knee
+    Model::Joint knee;
+    knee.id             = 1;        
+    knee.name           = "knee";
+    knee.parent_body_id = 0;        // thigh body
+    knee.child_body_id  = 1;        // shin body
+    knee.dof_index      = std::vector<int>(1,6);        
+    knee.type           = Model::JointType::Revolute;
+    knee.T              = Eigen::Matrix4d::Identity();
+    knee.T.topRightCorner<3,1>() << l_thigh , 0.0, 0.0 ;  // offset from hip to knee along x
+    knee.screw_axis     = Eigen::Matrix<double,6,1>::Zero();
+    knee.screw_axis(5)  = 1.0;      // revolute about z
+    knee.T_curr         = knee.T;   // initialise to rest pose
+    knee.q_min          = {-M_PI};
+    knee.q_max          = {M_PI};
+    knee.friction       = {0.0}; 
+    knee.DOF            = 1;
+    knee.q              = {0.0};
+
+    planar_leg.joints[knee.id] = knee;
+    planar_leg.graph[knee.child_body_id] = {knee.parent_body_id, knee.id};
+
+
+    // ankle
+    Model::Joint ankle;
+    ankle.id             = 2;
+    ankle.name           = "ankle";
+    ankle.parent_body_id = 1;        // thigh body
+    ankle.child_body_id  = 2;        // shin body
+    ankle.dof_index      = std::vector<int>(1,7);        
+    ankle.type           = Model::JointType::Revolute;
+    ankle.T              = Eigen::Matrix4d::Identity();
+    ankle.T.topRightCorner<3,1>() = Eigen::Vector3d(l_lower, 0.0, 0.0);  // offset from hip to ankle along x
+    ankle.screw_axis     = Eigen::Matrix<double,6,1>::Zero();
+    ankle.screw_axis(5)  = 1.0;       // revolute about z
+    ankle.T_curr         = ankle.T;   // initialise to rest pose
+    ankle.q_min          =  {-M_PI/3};
+    ankle.q_max          =  {M_PI/3};
+    ankle.friction       = {0.0};
+    ankle.DOF            = 1;
+    ankle.q              = {0.0};
+
+    planar_leg.joints[ankle.id] = ankle;
+    planar_leg.graph[ankle.child_body_id] = {ankle.parent_body_id, ankle.id};
+
+    return planar_leg;
 }
-robot.bodies[upper_leg.id] = upper_leg;
-
-
-// Lower Leg
-Model::Body lower_leg;
-lower_leg.id       = 1;
-lower_leg.mass     = 0.75;
-lower_leg.bb_dim   << 0.04 , 0.04, 0.5; 
-lower_leg.name     = "shin";
-{
-    double r           = lower_leg.bb_dim[0]/2 ;
-    double h           = lower_leg.bb_dim[2];
-    lower_leg.I        << lower_leg.mass * (h * h / 12 + r * r / 4) , 0.0 , 0.0 ,
-                        0.0 , lower_leg.mass * (h * h / 12 + r * r / 4) , 0.0 ,
-                        0.0 , 0.0 , lower_leg.mass * (r * r / 2);
-    lower_leg.T_joint_body     = Eigen::Matrix4d::Identity();
-    Eigen::Vector3d p  << 0.0 , 0.0 , h/2;
-    lower_leg.T_joint_body.topLeftCorner<3,3>()  << Utils::Ry(-M_PI/2);
-    lower_leg.T_joint_body.topRightCorner<3,1>() << -Utils::Ry(-M_PI/2)*p;
-}
-robot.bodies[lower_leg.id] = lower_leg;
-
-// Foot
-Model::Body foot;
-foot.id       = 2;
-foot.mass     = 0.25;
-foot.bb_dim   << 0.1 , 0.1, 0.025; 
-foot.name     = "foot";
-{
-    double l      = foot.bb_dim[0];
-    double w      = foot.bb_dim[1];
-    double h      = foot.bb_dim[2];
-    foot.I        << foot.mass * (w * w / 12 ) , 0.0 , 0.0 ,
-                        0.0 , foot.mass * (l * l / 12) , 0.0 ,
-                        0.0 , 0.0 , foot.mass * ((l * l + w * w )/ 12);
-    foot.T_joint_body     = Eigen::Matrix4d::Identity();
-    Eigen::Vector3d p     << 0.0 , 0.0 , h/2;
-    foot.T_joint_body.topLeftCorner<3,3>()  << Utils::Rx(M_PI/2);
-    foot.T_joint_body.topRightCorner<3,1>() << -Utils::Rx(M_PI/2)*p;
-
-}
-robot.bodies[foot.id] = foot;
-
-// free joint to world
-Model::Joint hip;
-hip.id             = 0;        
-hip.name           = "hip";
-hip.parent_body_id = planar_leg.root_id;        // robot route
-hip.child_body_id  = 0;                         // thigh body
-hip.dof_index      = std::vector<int>(6,0);        
-hip.type           = Model::JointType::Free;
-hip.T              = Eigen::Matrix4d::Identity();
-hip.T_curr         = hip.T;   // initialise to rest pose
-hip.friction       = 0.0;
-
-robot.joints[hip.id]           = hip;
-robot.graph[hip.child_body_id] = {hip.parent_body_id, hip.id}
-
-double l_thigh = planar_leg.bodies[0].bb_dim[2];
-double l_lower = planar_leg.bodies[1].bb_dim[2];
-
-// knee
-Model::Joint knee;
-knee.id             = 1;        
-knee.name           = "knee";
-knee.parent_body_id = 0;        // thigh body
-knee.child_body_id  = 1;        // shin body
-knee.dof_index      = std::vector<int>(1,1);        
-knee.type           = Model::JointType::Revolute;
-knee.T              = Eigen::Matrix4d::Identity();
-knee.T.topRightCorner<3,1>() << l_thigh , 0.0, 0.0 ;  // offset from hip to knee along x
-knee.screw_axis     = Eigen::Matrix<double,6,1>::Zero();
-knee.screw_axis(5)  = 1.0;      // revolute about z
-knee.T_curr         = knee.T;   // initialise to rest pose
-knee.q_min          = -M_PI;
-knee.q_max          =  M_PI;
-knee.friction       = 0.0;
-
-robot.joints[knee.id] = knee;
-robot.graph[knee.child_body_id] = {knee.parent_body_id, knee.id};
-
-
-// ankle
-Model::Joint ankle;
-ankle.id             = 2;
-ankle.name           = "ankle";
-ankle.parent_body_id = 1;        // thigh body
-ankle.child_body_id  = 2;        // shin body
-ankle.dof_index      = std::vector<int>(1,2);        
-ankle.type           = Model::JointType::Revolute;
-ankle.T              = Eigen::Matrix4d::Identity();
-ankle.T.topRightCorner<3,1>() <<  l_lower, 0.0, 0.0;  // offset from hip to ankle along x
-ankle.screw_axis     = Eigen::Matrix<double,6,1>::Zero();
-ankle.screw_axis(5)  = 1.0;       // revolute about z
-ankle.T_curr         = ankle.T;   // initialise to rest pose
-ankle.q_min          = -M_PI/3;
-ankle.q_max          =  M_PI/3;
-ankle.friction       = 0.0;
-robot.joints[ankle.id] = ankle;
-robot.graph[ankle.child_body_id] = {ankle.parent_body_id, ankle.id};
-
-
 
