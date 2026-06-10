@@ -3,6 +3,9 @@
 #include "model.h"
 #include "dynamics.h"
 #include "utilities.h"
+#include <csignal>
+#include <atomic>
+#include <chrono>
 
 Model::Robot buildPlanarLeg() {
     // define the robot
@@ -24,7 +27,7 @@ Model::Robot buildPlanarLeg() {
                         0.0 , upper_leg.mass * (h * h / 12 + r * r / 4) , 0.0 ,
                         0.0 , 0.0 , upper_leg.mass * (r * r / 2);
 
-        upper_leg.T_joint_body     = Eigen::Matrix4d::Identity();
+        upper_leg.T_joint_body = Eigen::Matrix4d::Identity();
         Eigen::Vector3d p(0.0, 0.0, h/2.0);
         upper_leg.T_joint_body.topLeftCorner<3,3>()  = Utils::Ry(-M_PI/2);
         upper_leg.T_joint_body.topRightCorner<3,1>() = -Utils::Ry(-M_PI/2)*p;
@@ -159,4 +162,16 @@ Model::Robot buildPlanarLeg() {
 
     return planar_leg;
 }
+
+
+void initSim(Model::Robot& robot);
+
+
+
+void run();
+
+
+
+void runController();
+
 
