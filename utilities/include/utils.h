@@ -5,6 +5,10 @@
 #include <vector>
 #include <string>
 #include "lie.h"
+#include "integrator.h"
+#include <thread>
+#include "iostream.h"
+#include <exception>
 
 namespace Utils{
 
