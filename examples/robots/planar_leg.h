@@ -6,6 +6,8 @@
 #include <csignal>
 #include <atomic>
 #include <chrono>
+#include <mutex>
+
 
 Model::Robot buildPlanarLeg() {
     // define the robot
@@ -167,11 +169,16 @@ Model::Robot buildPlanarLeg() {
 void initSim(Model::Robot& robot);
 
 
-
 void run();
-
 
 
 void runController();
 
 
+void computeExternalTorques();
+
+
+Eigen::VectorXd computeControl(
+    const Eigen::VectorXd& q,
+    const Eigen::VectorXd& qdot,
+    const Eigen::VectorXd& q_des)
