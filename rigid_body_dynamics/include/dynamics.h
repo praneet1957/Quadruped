@@ -33,7 +33,7 @@ namespace Dynamics{                                                             
                 const Eigen::VectorXd& q, 
                 const Eigen::VectorXd& qdot, 
                 const Eigen::VectorXd& tau,
-                const Eigen::VectorXd& F_ext
+                const Eigen::MatrixXd& F_ext
             );
 
             // Recursive Newton-Euler (inverse dynamics)
@@ -42,7 +42,7 @@ namespace Dynamics{                                                             
                 const Eigen::VectorXd& q,
                 const Eigen::VectorXd& qdot,
                 const Eigen::VectorXd& qddot,
-                const Eigen::VectorXd& F_ext
+                const Eigen::MatrixXd& F_ext
             );
     
             // Mass matrix M(q)
@@ -59,6 +59,11 @@ namespace Dynamics{                                                             
             void forward(
                 Model::Robot &robot, 
                 const Eigen::VectorXd& qpos);
+
+            Eigen::Vector3d computeContactForceOnBody(
+                Model::Robot &robot,
+                const int body_id
+            )
 
         private:
             Model::Robot robot; 

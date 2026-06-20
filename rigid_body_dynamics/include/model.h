@@ -14,6 +14,11 @@ namespace Model{
         Free
     };
 
+    struct ContactPoint {
+        Eigen::Vector3d pos;                        // location in body frame
+        int body_id;                                // attached body id
+    };
+
     struct Joint {
         int id;
         int parent_body_id;
@@ -48,13 +53,16 @@ namespace Model{
 
         // body_origin = [0, 0, 0] at the COM of the body
         Eigen::Matrix3d I;           
-        Eigen::Vector3d bb_dim;      // Dx, Dy, Dz
-        Eigen::Matrix4d T_joint_body;
+        Eigen::Vector3d bb_dim;                     // Dx, Dy, Dz
+        Eigen::Matrix4d joint_T_body;
+        std::unordered_set<ContactPoint> contact_pts;
+
     };
 
     struct Site{
         Body body;
-        Eigen::Matrix4d T            // in body frame
+        Eigen::MatrixXd screw_axis;   // S = [[v,w]]
+        Eigen::Matrix4d T;            // in body frame
     };
 
     struct KinematicNode {
