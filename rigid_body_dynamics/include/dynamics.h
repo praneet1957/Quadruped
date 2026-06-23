@@ -7,11 +7,14 @@
 namespace Dynamics{                                                                                          class RigidBodyDynamics {
 
         public:
-            RigidBodyDynamics(Model::Robot& robo){
-                robot = robo;
-            }
+            RigidBodyDynamics();
 
             ~RigidBodyDynamics();
+
+            init(Model::Robot& robot){
+                robot = robot;
+                gravity = 9.8;
+            }
 
             Eigen::Matrix4d forwardKinematics(
                 Model::Robot &robot,
@@ -60,8 +63,7 @@ namespace Dynamics{                                                             
                 Model::Robot &robot, 
                 const Eigen::VectorXd& qpos);
 
-            Eigen::Vector3d computeContactForceOnBody(
-                Model::Robot &robot,
+            Eigen::Vector3d computeContactSpatialForceOnBody(
                 const int body_id
             )
 

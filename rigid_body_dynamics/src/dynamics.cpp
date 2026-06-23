@@ -143,7 +143,7 @@ Eigen::VectorXd RigidBodyDynamics::inverseDynamics(const Eigen::VectorXd& q, con
     return tau;
 }
 
-Utils::Twist RigidBodyDynamics::computeContactSpatialForceOnBody(Model::Robot &robot, const int body_id){
+Utils::Twist RigidBodyDynamics::computeContactSpatialForceOnBody( const int body_id){
 
     // compute force for each body
     auto body = robot.bodies[body_id];
