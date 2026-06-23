@@ -175,10 +175,14 @@ void run();
 void runController();
 
 
-void computeExternalTorques();
+void computeExternalTorques(const Model::Robot& robot);
+
+
+void stop();
 
 
 Eigen::VectorXd computeControl(
+    const Model::Robot& robot,
     const Eigen::VectorXd& q,
     const Eigen::VectorXd& qdot,
     const Eigen::VectorXd& q_des)

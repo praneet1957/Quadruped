@@ -8,11 +8,17 @@ std::thread th_controller;
 Eigen::VectorXd control_input;
 Utils::RK4Integrator integrator;
 std::mutex m_control;
+std::mutex m_state;
+Dynamics::RigidBodyDynamics rbdl;
+Model::Robot robot;
 
 
 // Init poses of the Arm
-Eigen::VectorXd q_init(0.0,0.0,1.1,0.0,-M_PI/2,0.0,0.0,0.0);
+Eigen::VectorXd q_init(8);
+q_init << 0.0, 0.0, 1.1, 0.0, -M_PI/2, 0.0, 0.0, 0.0;
 
+// desired joint configuration (initialized later to match robot DOF)
+Eigen::VectorXd q_des;
 
 void signal_handler(int signal){
     flg_run = false;
@@ -21,6 +27,7 @@ void signal_handler(int signal){
 
 void run() {
     int t_sleep_ms = static_cast<int>(sim_config.dt * 1000);
+    Eigen::VectorXd tau;
 
     try {
         while (flg_run) {
@@ -34,20 +41,26 @@ void run() {
             // tau from the controller
             {
                 std::lock_guard<std::mutex> lock(m_control);
-                Eigen::VectorXd tau = control_input;
+                tau = control_input;
             }
 
-            integrator.step(sim_state.q, 
-                sim_state.qdot, 
-                sim_state.qddot, 
-                tau,
-                [&](const Eigen::VectorXd& q,
-                    const Eigen::VectorXd& qdot,
-                    const Eigen::VectorXd& tau,
-                    const Eigen::VectorXd& F_ext){
-                        return robot.forwardDynamics(q, qdot, tau, F_ext);
-                },
-                sim_config.dt);
+            // sim state
+            {
+                std::lock_guard<std::mutex> lock(m_state);
+            
+                integrator.step(sim_state.q, 
+                    sim_state.qdot, 
+                    sim_state.qddot, 
+                    tau,
+                    F_ext,
+                    [&](const Eigen::VectorXd& q,
+                        const Eigen::VectorXd& qdot,
+                        const Eigen::VectorXd& tau,
+                        const Eigen::VectorXd& F_ext){
+                            return rbdl.forwardDynamics(q, qdot, tau, F_ext);
+                    },
+                    sim_config.dt);
+            }
 
         }
     }
@@ -62,6 +75,7 @@ void run() {
 
 void runController(){
     int t_sleep_ms = sim_config.control_dt*1000;
+    Eigen::VectorXd q_local, qdot_local;
 
     try {
         while (flg_run) {
@@ -69,10 +83,16 @@ void runController(){
                 std::chrono::milliseconds(t_sleep_ms)
             );
 
-            Eigen::VectorXd tau = computeControl(q_local, qdot_local, q_des);
+            {
+                std::lock_guard<std::mutex> lock(m_state);
+                q_local    = sim_state.q;
+                qdot_local = sim_state.qdot;
+            }
+
+            Eigen::VectorXd tau = computeControl(robot,q_local, qdot_local, q_des);
             {
                 std::lock_guard<std::mutex> lock(m_control);
-                Eigen::VectorXd control_input = tau;
+                control_input = tau;
             }
         }
     }
@@ -87,19 +107,19 @@ void runController(){
 }
 
 Eigen::MatrixXd computeExternalTorques(const Model::Robot& robot){
-    Eigen::MatrixXd F_ext = Eigen::Matrix::Zero(6,robot.bodies.size()+1);
+    Eigen::MatrixXd F_ext = Eigen::MatrixXd::Zero(6,robot.bodies.size()+1);
     for (const auto& body_pair : robot.bodies ){
-        F_ext.col(body_pair.first) = computeContactForceOnBody(robot, body_pair.first);
+        F_ext.col(body_pair.first) = rbdl.computeContactSpatialForceOnBody(body_pair.first);
     }
     return F_ext;
 }
 
-Eigen::VectorXd computeControl(const Eigen::VectorXd& q, const Eigen::VectorXd& qdot, const Eigen::VectorXd& q_des){
+Eigen::VectorXd computeControl(const Model::Robot& robot, const Eigen::VectorXd& q, const Eigen::VectorXd& qdot, const Eigen::VectorXd& q_des){
     Eigen::VectorXd tau_pd = Eigen::VectorXd::Zero(robot.dof);
     Eigen::VectorXd zeros  = Eigen::VectorXd::Zero(robot.dof);
-    Eigen::MatrixXd F_ext = Eigen::Matrix::Zero(6,robot.bodies.size()+1);
+    Eigen::MatrixXd F_ext = Eigen::MatrixXd::Zero(6,robot.bodies.size()+1);
 
-    Eigen::VectorXd tau_grav  = inverseDynamics(q, zeros, zeros, F_ext); 
+    Eigen::VectorXd tau_grav  = rbdl.inverseDynamics(q, zeros, zeros, F_ext); 
 
     for (const auto& [id, joint] : robot.joints) {
         // free joint is unactuated — skip
@@ -122,16 +142,37 @@ Eigen::VectorXd computeControl(const Eigen::VectorXd& q, const Eigen::VectorXd& 
         }
     }
 
-    tau = tau_grav + tau_pd;
-    return tau;
+    return tau_grav + tau_pd;
 
 }
 
 
 void initSim(Model::Robot& robot){
+    // initialize simulator state sized to robot DOF
     sim_state.init(robot.dof);
     sim_config.dt     =  0.002;
-    Dynamics::forward(robot, q_init);
+    // sensible default controller timestep (seconds)
+    sim_config.control_dt = 0.01;
+
+    // initialize world state and desired configuration
+    sim_state.q     = Eigen::VectorXd::Zero(robot.dof);
+    sim_state.qdot  = Eigen::VectorXd::Zero(robot.dof);
+    if (q_init.size() == robot.dof) {
+        sim_state.q = q_init;
+    }
+    q_des = sim_state.q;
+
+    // initialize control input to zero with proper size
+    control_input = Eigen::VectorXd::Zero(robot.dof);
+
+    // set RBDL to the initial pose
+    rbdl.forward(robot, q_init);
+}
+
+
+void stop(){
+    if(th_controller.joinable()) th_controller.join();
+    if(th_env.joinable()) th_env.join();
 }
 
 
@@ -141,22 +182,25 @@ int main(int argc, char** v){
     std::signal(SIGSEGV, signal_handler);
 
     // import robot
-    Model::Robot planar_leg = buildPlanarLeg();
+    robot = buildPlanarLeg();
+    rbdl.init(robot);
 
     // init robot
-    initSim(planar_leg);
+    initSim(robot);
 
     flg_run = true;
 
     // run sim environment
-    th_env = std::this_thread(&run,this);
+    th_env = std::thread(run);
 
     // run the controller
-    th_controller = std::this_thread(&runController, this);
+    th_controller = std::thread(runController);
 
     while(flg_run){
-        std::this_thread::sleep_for(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1000));
     }
+    
+    stop();
 
     std::cout<<"Simulation Ended"<<std::endl;
 
