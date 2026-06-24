@@ -12,7 +12,7 @@ struct SimState {
     double t          = 0.0;    
     int    step       = 0;
 
-    init(int dof) {
+    void init(int dof) {
         q     = Eigen::VectorXd::Zero(dof);
         qdot  = Eigen::VectorXd::Zero(dof);
         qddot = Eigen::VectorXd::Zero(dof);
