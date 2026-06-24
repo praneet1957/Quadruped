@@ -7,7 +7,8 @@
 #include "lie.h"
 #include "integrator.h"
 #include <thread>
-#include "iostream.h"
+#include <iostream>
+#include "sim.h"
 #include <exception>
 
 namespace Utils{
