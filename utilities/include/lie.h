@@ -1,9 +1,8 @@
 #ifndef LIE_ALGEBRA
 #define LIE_ALGEBRA
 #include "Eigen/Dense"
-using namespace Utils;
 
-
+namespace Utils {
 // 6-vector: [v; w] — linear first, then angular
 // This is the screw axis ξ
 using Twist = Eigen::Matrix<double, 6, 1>;
@@ -93,5 +92,5 @@ inline Utils::Adjoint Adj(const Utils::SE3 &T){
     return adj;
 }
 
-
+}
 #endif

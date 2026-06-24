@@ -2,7 +2,7 @@
 #define SIM
 #include "Eigen/Dense"
 
-using namespace Utils;
+namespace Utils {
 
 struct SimState {
     Eigen::VectorXd q;
@@ -28,8 +28,7 @@ struct SimConfig {
     double control_dt = 1.0;
 };
 
-
-
+} 
 
 
 

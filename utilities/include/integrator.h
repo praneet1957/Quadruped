@@ -5,6 +5,8 @@
 #include "Eigen/Dense"
 #include <functional>
 
+namespace Utils{
+
 class IntegratorBase {
 public:
     virtual void step(Eigen::VectorXd& q,
@@ -73,7 +75,7 @@ public:
 };
 
 
-
+}
 
 
 
