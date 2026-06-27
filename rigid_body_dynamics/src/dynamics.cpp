@@ -4,7 +4,8 @@ using namespace Dynamics;
 
 double GROUND_REFERENCE = 0.0;
 
-Eigen::Matrix4d RigidBodyDynamics::obtainSitePose(Model::Robot &robot, const Eigen::VectorXd& qpos, const Site& site){
+template<typename RobotType>
+Eigen::Matrix4d RigidBodyDynamics<RobotType>::obtainSitePose(RobotType &robot, const Eigen::VectorXd& qpos, const Model::Site& site){
     // obtain the transform from the body to site.
     int id_site_body = site.attached_body_id;
     Eigen::Matrix4d ground_T_site = site.T ;
@@ -14,16 +15,17 @@ Eigen::Matrix4d RigidBodyDynamics::obtainSitePose(Model::Robot &robot, const Eig
     while(current_node.parent_body_id != robot.root_id){
         auto joint = robot.joints[current_node.joint_id];
         ground_T_site = joint.T_curr*ground_T_site;
-        current_node   = robot.graph.at(current_node.parent_body_id)
+        current_node   = robot.graph.at(current_node.parent_body_id);
     }
 
     ground_T_site = robot.joints[current_node.joint_id].T_curr*ground_T_site;
     return ground_T_site;
 }
 
-Eigen::Matrix4d RigidBodyDynamics::forwardKinematics(Model::Robot &robot, const Eigen::VectorXd& qpos, const Site& site){
+template<typename RobotType>
+Eigen::Matrix4d RigidBodyDynamics<RobotType>::forwardKinematics(RobotType &robot, const Eigen::VectorXd& qpos, const Model::Site& site){
     // Forward kinematics 
-    Model::Robot robo = robot;
+    RobotType robo = robot;
 
     // Forward the copied robot model
     forward(robo,qpos);
@@ -32,18 +34,20 @@ Eigen::Matrix4d RigidBodyDynamics::forwardKinematics(Model::Robot &robot, const 
     return obtainSitePose(robo, qpos, site);
 }
 
-void RigidBodyDynamics::forward(Model::Robot &robot, const Eigen::VectorXd& qpos){    
+template<typename RobotType>
+void RigidBodyDynamics<RobotType>::forward(RobotType &robot, const Eigen::VectorXd& qpos){    
     // Forward each joint
     for(auto& [id,joint] : robot.joints){
         joint.update(qpos);
     }
 }
 
-Eigen::MatrixXd RigidBodyDynamics::computeKinematicJacobian(Model::Robot &robot, const Eigen::VectorXd& qpos, const Site& site){
+template<typename RobotType>
+Eigen::MatrixXd RigidBodyDynamics<RobotType>::computeKinematicJacobian(RobotType &robot, const Eigen::VectorXd& qpos, const Model::Site& site){
     // Jacobian x_dot = Jq_dot
     
-    Model::Robot robo = robot;
-    forward(robot, qpos);
+    RobotType robo = robot;
+    forward(robo    , qpos);
 
     Eigen::MatrixXd J = Eigen::MatrixXd::Zero(6, robot.dof);
 
@@ -65,8 +69,8 @@ Eigen::MatrixXd RigidBodyDynamics::computeKinematicJacobian(Model::Robot &robot,
     return J;
 }
 
-
-Eigen::VectorXd RigidBodyDynamics::forwardDynamics(const Eigen::VectorXd& q, const Eigen::VectorXd& qdot,  const Eigen::VectorXd& tau, const Eigen::MatrixXd& F_ext){
+template<typename RobotType>
+Eigen::VectorXd RigidBodyDynamics<RobotType>::forwardDynamics(const Eigen::VectorXd& q, const Eigen::VectorXd& qdot,  const Eigen::VectorXd& tau, const Eigen::MatrixXd& F_ext, const Model::Site& site){
 
     // need them root→site order for world_T_joint computation
     std::vector<int> chain;
@@ -94,7 +98,8 @@ Eigen::VectorXd RigidBodyDynamics::forwardDynamics(const Eigen::VectorXd& q, con
     return qddot;
 }
 
-Eigen::VectorXd RigidBodyDynamics::inverseDynamics(const Eigen::VectorXd& q, const Eigen::VectorXd& qdot,const Eigen::VectorXd& qddot, const Eigen::MatrixXd& F_ext){
+template<typename RobotType>
+Eigen::VectorXd RigidBodyDynamics<RobotType>::inverseDynamics(const Eigen::VectorXd& q, const Eigen::VectorXd& qdot,const Eigen::VectorXd& qddot, const Eigen::MatrixXd& F_ext, const Model::Site& site){
     
     Eigen::MatrixXd V     = Eigen::Matrix::Zero(6,robot.bodies.size());
     Eigen::VectorXd V_dot = Eigen::Matrix::Zero(6,robot.bodies.size());
@@ -143,7 +148,8 @@ Eigen::VectorXd RigidBodyDynamics::inverseDynamics(const Eigen::VectorXd& q, con
     return tau;
 }
 
-Utils::Twist RigidBodyDynamics::computeContactSpatialForceOnBody( const int body_id){
+template<typename RobotType>
+Utils::Twist RigidBodyDynamics<RobotType>::computeContactSpatialForceOnBody( const int body_id){
 
     // compute force for each body
     auto body = robot.bodies[body_id];

@@ -2,32 +2,34 @@
 #define DYNAMICS
 
 #include "model.h"
-#include "utilities"
+#include "utilities.h"
 
-namespace Dynamics{                                                                                          class RigidBodyDynamics {
-
+namespace Dynamics{   
+    template<typename RobotType>                                                                                       
+    class RigidBodyDynamics {
+    
         public:
             RigidBodyDynamics();
 
             ~RigidBodyDynamics();
 
-            init(Model::Robot& robot){
-                robot = robot;
+            void init(RobotType& bot){
+                robot = bot;
                 gravity = 9.8;
             }
 
             Eigen::Matrix4d forwardKinematics(
-                Model::Robot &robot,
+                RobotType &robot,
                 const Eigen::VectorXd& qpos,
                 const Site& site);
 
             Eigen::VectorXd InverseKinematics(
-                Model::Robot &robot,
-                const Site& site,
+                RobotType &robot,
+                const Model::Site& site,
                 const Eigen::Matrix4d& final_pose);
 
             Eigen::MatrixXd computeKinematicJacobian(
-                Model::Robot &robot,
+                RobotType &robot,
                 const Eigen::VectorXd& qpos,
                 const Site& site);
 
@@ -54,13 +56,13 @@ namespace Dynamics{                                                             
 
             // Obtain site pos
             Eigen::Matrix4d obtainSitePose(
-                Model::Robot &robot,
+                RobotType &robot,
                 const Eigen::VectorXd& qpos, 
                 const Site& site);
 
             // Forward each joint
             void forward(
-                Model::Robot &robot, 
+                RobotType &robot, 
                 const Eigen::VectorXd& qpos);
 
             Eigen::Vector3d computeContactSpatialForceOnBody(
@@ -68,7 +70,7 @@ namespace Dynamics{                                                             
             )
 
         private:
-            Model::Robot robot; 
+            RobotType robot; 
             double gravity;
 
             // Gradient of forward kinematics w.r.t q
