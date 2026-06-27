@@ -38,8 +38,20 @@ Eigen::Matrix4d RigidBodyDynamics<RobotType>::forwardKinematics(RobotType &robot
 template<typename RobotType>
 void RigidBodyDynamics<RobotType>::forward(RobotType &robot, const Eigen::VectorXd& qpos){    
     // Forward each joint
-    for(auto& [id,joint] : robot.joints){
+
+    auto node = robot.graph.at(robot.root_id);
+    Eigen::Matrix4d world_T_curr_joint = Eigen::Matrix4d::Identity();
+
+    while(true){
+        auto& joint         = robot.joints.at(node.joint_id);
         joint.update(qpos);
+        joint.world_T_joint = world_T_curr_joint*joint.T_curr;
+        world_T_curr_joint  = joint.world_T_joint;
+        if (robot.graph.at(node.parent_body_id)){
+            node            = robot.graph.at(node.parent_body_id);
+        } else {
+            break;
+        } 
     }
 }
 
