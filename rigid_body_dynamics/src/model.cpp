@@ -7,10 +7,10 @@ namespace Model{
         int current_id = site.attached_body_id;
         while (current_id != robot.root_id) {
             const auto& node = robot.graph.at(current_id);
-            chain.push_back(node.joint_id);
+            id_chain.push_back(node.joint_id);
             current_id = node.parent_body_id;
         }
-        std::reverse(chain.begin(), chain.end());
+        std::reverse(id_chain.begin(), id_chain.end());
     }
 
     template<typename RobotType>
@@ -26,5 +26,6 @@ namespace Model{
         I_spatial.topLeftCorner<3,3>()      = I_frame;
         I_spatial.topRightCorner<3,3>()     = body.mass*cx;
         I_spatial.bottomLeftCorner<3,3>()   = body.mass*cx.transpose();
+        I_spatial.bottomRightCorner<3,3>()  = body.mass*Eigen::Matrix3d::Identity();
     }
 }
