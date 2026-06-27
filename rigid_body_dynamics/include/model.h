@@ -1,6 +1,6 @@
 #ifndef MODEL
 #define MODEL
-#include "utilities"
+#include "utilities.h"
 
 
 // The axis frames are such that the revolute is assumed to be around z,
