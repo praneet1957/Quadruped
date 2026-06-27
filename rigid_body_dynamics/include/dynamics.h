@@ -21,7 +21,7 @@ namespace Dynamics{
             Eigen::Matrix4d forwardKinematics(
                 RobotType &robot,
                 const Eigen::VectorXd& qpos,
-                const Site& site);
+                const Model::Site& site);
 
             Eigen::VectorXd InverseKinematics(
                 RobotType &robot,
@@ -31,14 +31,15 @@ namespace Dynamics{
             Eigen::MatrixXd computeKinematicJacobian(
                 RobotType &robot,
                 const Eigen::VectorXd& qpos,
-                const Site& site);
+                const Model::Site& site);
 
             // Input: q, qdot, tau → Output: qddot
             Eigen::VectorXd forwardDynamics(
                 const Eigen::VectorXd& q, 
                 const Eigen::VectorXd& qdot, 
                 const Eigen::VectorXd& tau,
-                const Eigen::MatrixXd& F_ext
+                const Eigen::MatrixXd& F_ext,
+                const Model::Site& site
             );
 
             // Recursive Newton-Euler (inverse dynamics)
@@ -47,7 +48,8 @@ namespace Dynamics{
                 const Eigen::VectorXd& q,
                 const Eigen::VectorXd& qdot,
                 const Eigen::VectorXd& qddot,
-                const Eigen::MatrixXd& F_ext
+                const Eigen::MatrixXd& F_ext,
+                const Model::Site& site
             );
     
             // Mass matrix M(q)
@@ -58,7 +60,7 @@ namespace Dynamics{
             Eigen::Matrix4d obtainSitePose(
                 RobotType &robot,
                 const Eigen::VectorXd& qpos, 
-                const Site& site);
+                const Model::Site& site);
 
             // Forward each joint
             void forward(
@@ -77,7 +79,7 @@ namespace Dynamics{
             // Essential for MPC
             Eigen::MatrixXd dFK_dq(
                 const Eigen::VectorXd& q,
-                const Site& site);
+                const Model::Site& site);
 
                 
 

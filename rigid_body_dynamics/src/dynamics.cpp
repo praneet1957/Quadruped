@@ -92,8 +92,8 @@ Eigen::VectorXd RigidBodyDynamics<RobotType>::forwardDynamics(const Eigen::Vecto
     }                                                                              
 
     Eigen::VectorXd q_ddot_temp = Eigen::VectorXd::Zero(qdot.size());
-    Eigen::VectorXd h           = inverseDynamics(q, qdot, q_ddot_temp, F_ext); 
-    Eigen::VectorXd qddot       = M.inverse()*(tau - h - J_body.transpose()*F_ext - F); 
+    Eigen::VectorXd h           = inverseDynamics(q, qdot, q_ddot_temp, F_ext, site); 
+    Eigen::VectorXd qddot       = M.inverse()*(tau - h - F); 
 
     return qddot;
 }
