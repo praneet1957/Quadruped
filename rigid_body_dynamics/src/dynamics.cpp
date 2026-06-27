@@ -129,14 +129,15 @@ Eigen::VectorXd RigidBodyDynamics<RobotType>::inverseDynamics(const Eigen::Vecto
         auto joint       = robot.joints[joint_id];
         auto &V_cur      = V.col(joint.dof_idx.front(),joint.dof_idx.back());
         auto &V_dot_cur  = V_dot.col(joint.dof_idx.front(),joint.dof_idx.back());
+        
         if (joint_id == chain[0]){
             // Initialization of V_0 and V_dot_0
-            Eigen::Vector<double, 6> V_prev     = Eigen::Vector<double,6>::Zero();
-            Eigen::Vector<double, 6> V_dot_prev = Eigen::Vector<double,6>::Zero();
-            V_dot_prev[2]                       = -gravity;
+            V_prev            = Eigen::Vector<double,6>::Zero();
+            V_dot_prev        = Eigen::Vector<double,6>::Zero();
+            V_dot_prev[2]     = -gravity;
         } else {
-            auto &V_prev      = V.col(parent_body_id);
-            auto &V_dot_prev  = V_dot.col(parent_body_id);
+            V_prev           = V.col(parent_body_id);
+            V_dot_prev       = V_dot.col(parent_body_id);
         }
 
         V_cur                = joint.screw_axis*qdot.segment(joint.dof_idx.front(),joint.dof_idx.back()) 
@@ -151,12 +152,13 @@ Eigen::VectorXd RigidBodyDynamics<RobotType>::inverseDynamics(const Eigen::Vecto
     std::reverse(chain.begin(), chain.end());
     int prev_body_id = robot.bodies.size();
     for (auto& joint_id : chain){
+        Eigen::Matrix<double,6,6> I_spatial ;
         auto joint                  = robot.joints[joint_id];
         int body_id                 = joint.child_body_id;
-        Eigen::Matrix<double,6,6> I_spatial ;
         computeSpatialMatrix(robot, body_id, I_spatial);
+        Utils::SE3 V_i              = Utils::hat(V.col(joint.dof_idx.front(),joint.dof_idx.back()));
         F.col(body_id)              = Utils::Adj(joint.T).transpose()*F.col(prev_body_id)+ I_spatial*V_dot.col(body_id) - Utils::Adj(V_i)*I_spatial*V.col(body_id) + F_ext.col(body_id);
-        tau.segment(joint.dof_idx.front(), joint.dof_idx.back())          = F.col(body_id).transpose()*joint.screw_axis;
+        tau.segment(joint.dof_idx.front(), joint.dof_idx.back())  = F.col(body_id).transpose()*joint.screw_axis;
         prev_body_id                = body_id;
     }
 
