@@ -10,6 +10,7 @@
 #include <iostream>
 #include "sim.h"
 #include <exception>
+#include <unordered_set>
 
 namespace Utils{
 
