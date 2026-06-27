@@ -17,6 +17,24 @@ namespace Model{
     struct ContactPoint {
         Eigen::Vector3d pos;                        // location in body frame
         int body_id;                                // attached body id
+
+        bool operator==(const ContactPoint& other) const noexcept {
+        return body_id == other.body_id &&
+               pos[0] == other.pos[0] &&
+               pos[1] == other.pos[1] &&
+               pos[2] == other.pos[2];
+        }
+    };
+
+    struct ContactPointHash {
+        size_t operator()(const Model::ContactPoint& c) const noexcept {
+            size_t h1 = std::hash<int>{}(c.body_id);
+            size_t h2 = std::hash<double>{}(c.pos[0]);
+            size_t h3 = std::hash<double>{}(c.pos[1]);
+            size_t h4 = std::hash<double>{}(c.pos[2]);
+
+            return h1 ^ (h2 << 1) ^ (h3 << 2) ^ (h4 << 3);
+        }
     };
 
     struct Joint {
@@ -55,7 +73,7 @@ namespace Model{
         Eigen::Matrix3d I;           
         Eigen::Vector3d bb_dim;                     // Dx, Dy, Dz
         Eigen::Matrix4d joint_T_body;
-        std::unordered_set<ContactPoint> contact_pts;
+        std::unordered_set<ContactPoint, ContactPointHash> contact_pts;
 
     };
 
