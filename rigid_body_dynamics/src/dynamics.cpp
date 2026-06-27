@@ -3,6 +3,7 @@
 using namespace Dynamics;
 
 double GROUND_REFERENCE = 0.0;
+double CONTACT_KP = 1000.0;
 
 template<typename RobotType>
 Eigen::Matrix4d RigidBodyDynamics<RobotType>::obtainSitePose(RobotType &robot, const Eigen::VectorXd& qpos, const Model::Site& site){
@@ -152,23 +153,24 @@ template<typename RobotType>
 Utils::Twist RigidBodyDynamics<RobotType>::computeContactSpatialForceOnBody( const int body_id){
 
     // compute force for each body
-    auto body = robot.bodies[body_id];
-    Eigen::Matrix4d world_T_body = *joint_T_body;
+    auto body = robot.bodies.at(body_id);
+    auto joint = robot.joints.at(robot.graph.at(body_id).joint_id);
+    Eigen::Matrix4d world_T_body = joint.world_T_joint*body.joint_T_body;
     Eigen::VectorXd F_world(0.0, 0.0, 0.0, 1.0);
     Eigen::Vector3d F_total(0.0, 0.0, 0.0);
     Eigen::Vector3d tau_total(0.0, 0.0, 0.0);
 
     for(const Model::ContactPoint&  pt : body.contact_pts){
-        Eigen::VectorXd pt_hom(pt[0],pt[1],pt[2],1.0);
+        Eigen::VectorXd pt_hom(pt.pos[0],pt.pos[1],pt.pos[2],1.0);
         Eigen::VectorXd pt_world= world_T_body*pt_hom;
         if (pt_world[2] < GROUND_REFERENCE ){
-            F_world[2] = kp * (pt_world[2]-GROUND_REFERENCE) ;
+            F_world[2] = CONTACT_KP * (pt_world[2]-GROUND_REFERENCE) ;
         } else {
             continue;
         }
         
         Eigen::Vector3d F_body = world_T_body.inverse()*F_world;
-        Eigen::Vector3d tau    = pt.cross(F_body);
+        Eigen::Vector3d tau    = (pt.pos).cross(F_body);
 
         F_total   += F_body;
         tau_total += tau;

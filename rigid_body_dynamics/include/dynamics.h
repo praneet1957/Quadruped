@@ -67,9 +67,9 @@ namespace Dynamics{
                 RobotType &robot, 
                 const Eigen::VectorXd& qpos);
 
-            Eigen::Vector3d computeContactSpatialForceOnBody(
+            Utils::Twist computeContactSpatialForceOnBody(
                 const int body_id
-            )
+            );
 
         private:
             RobotType robot; 
