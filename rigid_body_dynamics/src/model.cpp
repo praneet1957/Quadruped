@@ -4,7 +4,7 @@ namespace Model{
 
     void rootToSiteChain(const Model::Robot &robot, const Site& site, std::vector<int> id_chain){
         id_chain.clear();
-        int current_id = site.body_id;
+        int current_id = site.attached_body_id;
         while (current_id != robot.root_id) {
             const auto& node = robot.graph.at(current_id);
             chain.push_back(node.joint_id);

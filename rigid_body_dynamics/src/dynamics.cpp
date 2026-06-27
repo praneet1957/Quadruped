@@ -6,7 +6,7 @@ double GROUND_REFERENCE = 0.0;
 
 Eigen::Matrix4d RigidBodyDynamics::obtainSitePose(Model::Robot &robot, const Eigen::VectorXd& qpos, const Site& site){
     // obtain the transform from the body to site.
-    int id_site_body = site.body.id;
+    int id_site_body = site.attached_body_id;
     Eigen::Matrix4d ground_T_site = site.T ;
 
     // obtain transform of that particular body to ground.

@@ -78,7 +78,7 @@ namespace Model{
     };
 
     struct Site{
-        Body body;
+        int attached_body_id;
         Eigen::MatrixXd screw_axis;   // S = [[v,w]]
         Eigen::Matrix4d T;            // in body frame
     };
