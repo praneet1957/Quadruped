@@ -92,14 +92,14 @@ Eigen::VectorXd RigidBodyDynamics<RobotType>::forwardDynamics(const Eigen::Vecto
     Eigen::MatrixXd M                   = Eigen::MatrixXd::Zero(robot.dof, robot.dof);
     Eigen::Matrix<double,6,6> I_spatial = Eigen::Matrix<double,6,6>::Zero();
     Eigen::MatrixXd J                   = computeKinematicJacobian(robot, q ,site );
-    Eigen::VectorXd<double, 6> F        = Eigen::Vector<double,6>::Zero();
+    Eigen::VectorXd F                   = Eigen::Vector<double,6>::Zero();
 
     for (auto joint_id : chain ){
         auto joint               = robot.joints[joint_id];
         int dof_idx              = joint.dof_idx.back();                          // last dof index of a joint
         Eigen::MatrixXd J_body   = Eigen::MatrixXd::Zero(6,robot.dof);
         J_body.leftCols(dof_idx) = J.leftCols(dof_idx);
-        Model::computeSpatialMatrix(robot, ,I_spatial);
+        Model::computeSpatialMatrix(robot, joint.child_body_id,I_spatial);
         M                       += J_body.transpose()*I_spatial*J_body;
         F                       += J_body.transpose()*F_ext.col(joint.child_body_id);
     }                                                                              
@@ -114,12 +114,14 @@ Eigen::VectorXd RigidBodyDynamics<RobotType>::forwardDynamics(const Eigen::Vecto
 template<typename RobotType>
 Eigen::VectorXd RigidBodyDynamics<RobotType>::inverseDynamics(const Eigen::VectorXd& q, const Eigen::VectorXd& qdot,const Eigen::VectorXd& qddot, const Eigen::MatrixXd& F_ext, const Model::Site& site){
     
-    Eigen::MatrixXd V     = Eigen::Matrix::Zero(6,robot.bodies.size());
-    Eigen::VectorXd V_dot = Eigen::Matrix::Zero(6,robot.bodies.size());
-    Eigen::MatrixXd F     = Eigen::Matrix::Zero(6,robot.bodies.size()+1);
-    Eigen::MatrixXd tau   = Eigen::Matrix<double,robot.dof>::Zero();
+    Eigen::MatrixXd V     = Eigen::MatrixXd::Zero(6,robot.bodies.size());
+    Eigen::VectorXd V_dot = Eigen::MatrixXd::Zero(6,robot.bodies.size());
+    Eigen::MatrixXd F     = Eigen::MatrixXd::Zero(6,robot.bodies.size()+1);
+    Eigen::MatrixXd tau   = Eigen::Matrix<double,RobotType::dof,1>::Zero();
     std::vector<int> chain;
     Model::rootToSiteChain(robot, site, chain);
+    Eigen::Vector<double, 6> V_prev     = Eigen::Vector<double,6>::Zero();
+    Eigen::Vector<double, 6> V_dot_prev = Eigen::Vector<double,6>::Zero();
 
     int parent_body_id = -1;  // never to be used
 
