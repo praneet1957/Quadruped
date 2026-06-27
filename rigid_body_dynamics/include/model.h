@@ -49,6 +49,7 @@ namespace Model{
         Eigen::Matrix4d T;                          // T from child to parent p_T_c at q=0
         Eigen::MatrixXd screw_axis;                 // S = [[v,w]]
         Eigen::Matrix4d T_curr;                     // T from child to parent p_T_c
+        Eigen::Matrix4d world_T_joint;              // T from joint to world frame
 
         std::vector<double> friction;               // F, T depending on the joint
         std::vector<double> q_min, q_max;           // range of q, need not be set 
