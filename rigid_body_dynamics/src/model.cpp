@@ -1,8 +1,8 @@
 #include "model.h"
 
 namespace Model{
-
-    void rootToSiteChain(const Model::Robot &robot, const Site& site, std::vector<int> id_chain){
+    template<typename RobotType>
+    void rootToSiteChain(const RobotType &robot, const Site& site, std::vector<int> id_chain){
         id_chain.clear();
         int current_id = site.attached_body_id;
         while (current_id != robot.root_id) {
@@ -13,10 +13,13 @@ namespace Model{
         std::reverse(chain.begin(), chain.end());
     }
 
-    void computeSpatialMatrix(const Model::Robot &robot, const int body_id, Eigen::Matrix<double,6,6>& I_spatial){
-        Body body = robot.bodies[body_id];
-        Eigen::Matrix3d I_frame = body.I + body.mass*(body.COM.transpose()*body.COM*Eigen::Matrix3d::Identity()-body.COM*body.COM.transpose())
-        Eigen::Matrix3d cx = Lie::skew(body.COM);
+    template<typename RobotType>
+    void computeSpatialMatrix(const RobotType &robot, const int body_id, Eigen::Matrix<double,6,6>& I_spatial){
+        Body body               = robot.bodies.at(body_id);
+        Eigen::Vector3d r       = body.joint_T_body.topRightCorner<3,1>();
+        Eigen::Matrix3d R       = body.joint_T_body.topLeftCorner<3,3>();
+        Eigen::Matrix3d cx      = Utils::skew(r);
+        Eigen::Matrix3d I_frame = R * body.I * R.transpose() + body.mass*(cx*cx.transpose());
 
         // compute I_spatial for twist wrench formulation
         I_spatial = Eigen::Matrix<double,6,6>::Zero();

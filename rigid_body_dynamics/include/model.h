@@ -88,9 +88,10 @@ namespace Model{
         int joint_id;                // joint connecting this body to parent
     };
 
+    template<int DOF>
     struct Robot {
         int root_id;
-        int dof;
+        constexpr static int dof = DOF;
         std::string name;    
 
         std::unordered_map<int, Body> bodies;  // the map between body id's and their struct
@@ -99,10 +100,11 @@ namespace Model{
     };
 
     // TO:DO know a way to obtain max joint dof pose
- 
-    void rootToSiteChain(const Model::Robot &robot, const Site& site, std::vector<int> id_chain);
+    template<typename RobotType>
+    void rootToSiteChain(const RobotType &robot, const Site& site, std::vector<int> id_chain);
 
-    void computeSpatialMatrix(const Model::Robot &robot, const int body_id, Eigen::Matrix<double,6,6>& I_spatial);
+    template<typename RobotType>
+    void computeSpatialMatrix(const RobotType &robot, const int body_id, Eigen::Matrix<double,6,6>& I_spatial);
 
 }
 
