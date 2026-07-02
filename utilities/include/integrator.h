@@ -4,10 +4,17 @@
 
 #include "Eigen/Dense"
 #include <functional>
+#include <functional>
+
+using stepFn = std::function<Eigen::VectorXd(
+    const Eigen::VectorXd&,   // q
+    const Eigen::VectorXd&,   // q_dot
+    const Eigen::VectorXd&,   // tau
+    const Eigen::VectorXd&    // F_ext
+)>;
 
 namespace Utils{
 
-template<typename fn>
 class IntegratorBase {
 public:
     virtual void step(Eigen::VectorXd& q,
@@ -15,21 +22,20 @@ public:
                       Eigen::VectorXd& q_ddot,
                       const Eigen::VectorXd& tau,
                       const Eigen::VectorXd& F_ext,
-                      const fn& f,
+                      const stepFn& f,
                       double dt) = 0;
     virtual ~IntegratorBase() = default;
 };
 
 
-template<typename fn>
-class EulerIntegrator : public IntegratorBase<fn> {
+class EulerIntegrator : public IntegratorBase {
 public:
     void step(Eigen::VectorXd& q,
               Eigen::VectorXd& q_dot,
               Eigen::VectorXd& q_ddot,
               const Eigen::VectorXd& tau,
               const Eigen::VectorXd& F_ext,
-              const fn& f,
+              const stepFn& f,
               double dt) override
     {   
         q_dot  += dt * q_ddot;   
@@ -37,15 +43,14 @@ public:
     }
 };
 
-template<typename fn>
-class RK4Integrator : public IntegratorBase<fn> {
+class RK4Integrator : public IntegratorBase {
 public:
     void step(Eigen::VectorXd& q,
               Eigen::VectorXd& q_dot,
               Eigen::VectorXd& q_ddot,
               const Eigen::VectorXd& tau,
               const Eigen::VectorXd& F_ext,
-              const fn& f,
+              const stepFn& f,
               double dt) override {
         // k1
         auto k1_ddot = f(q, q_dot, tau, F_ext);
@@ -55,24 +60,24 @@ public:
         auto k2_ddot = f(
              q     + 0.5*dt*k1_dot,
              q_dot + 0.5*dt*k1_ddot,
-             F_ext,
-             tau);
+             tau,
+             F_ext);
         auto k2_dot =  q_dot + 0.5*dt*k1_ddot;
 
         // k3
         auto k3_ddot = f(
              q     + 0.5*dt*k2_dot,
              q_dot + 0.5*dt*k2_ddot,
-             F_ext,
-             tau);
+             tau,
+             F_ext);
         auto k3_dot =  q_dot + 0.5*dt*k2_ddot;
 
         // k4
         auto k4_ddot = f(
              q     + dt*k3_dot,
              q_dot + dt*k3_ddot,
-             F_ext,
-             tau);
+             tau,
+             F_ext);
         auto k4_dot =  q_dot + dt*k3_ddot;
 
         // weighted sum
