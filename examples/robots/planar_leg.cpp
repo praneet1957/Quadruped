@@ -6,19 +6,22 @@ Utils::SimConfig sim_config;
 std::thread th_env;
 std::thread th_controller;
 Eigen::VectorXd control_input;
-Utils::RK4Integrator integrator;
+constexpr static int DOF = 8;  // 6 free + 1 hip + 1 ankle
+Model::Robot<DOF> robot_leg;
 std::mutex m_control;
 std::mutex m_state;
-Dynamics::RigidBodyDynamics rbdl;
-Model::Robot robot;
+Dynamics::RigidBodyDynamics<Model::Robot<DOF>> rbdl;
+Utils::RK4Integrator integrator;
+double MIN_TORQUE = -100.0;
+double MAX_TORQUE =  100.0;
 
 
 // Init poses of the Arm
-Eigen::VectorXd q_init(8);
-q_init << 0.0, 0.0, 1.1, 0.0, -M_PI/2, 0.0, 0.0, 0.0;
+double q_init_arr[DOF] = {0.0, 0.0, 1.1, 0.0, -M_PI/2, 0.0, 0.0, 0.0};
+Eigen::VectorXd q_init = Eigen::Map<Eigen::VectorXd>(q_init_arr, DOF);
 
 // desired joint configuration (initialized later to match robot DOF)
-Eigen::VectorXd q_des;
+Eigen::VectorXd q_des = Eigen::VectorXd::Zero(DOF);
 
 void signal_handler(int signal){
     flg_run = false;
@@ -36,7 +39,7 @@ void run() {
             );
 
             // F_Ext should come for environment
-            Eigen::MatrixXd F_ext = computeExternalTorques(robot);
+            Eigen::MatrixXd F_ext = computeExternalTorques(robot_leg);
 
             // tau from the controller
             {
@@ -56,7 +59,7 @@ void run() {
                     [&](const Eigen::VectorXd& q,
                         const Eigen::VectorXd& qdot,
                         const Eigen::VectorXd& tau,
-                        const Eigen::VectorXd& F_ext){
+                        const Eigen::MatrixXd& F_ext){
                             return rbdl.forwardDynamics(q, qdot, tau, F_ext);
                     },
                     sim_config.dt);
@@ -89,7 +92,7 @@ void runController(){
                 qdot_local = sim_state.qdot;
             }
 
-            Eigen::VectorXd tau = computeControl(robot,q_local, qdot_local, q_des);
+            Eigen::VectorXd tau = computeControl(robot_leg,q_local, qdot_local, q_des);
             {
                 std::lock_guard<std::mutex> lock(m_control);
                 control_input = tau;
@@ -106,7 +109,8 @@ void runController(){
 
 }
 
-Eigen::MatrixXd computeExternalTorques(const Model::Robot& robot){
+template<typename RobotType>
+Eigen::MatrixXd computeExternalTorques(const RobotType& robot){
     Eigen::MatrixXd F_ext = Eigen::MatrixXd::Zero(6,robot.bodies.size()+1);
     for (const auto& body_pair : robot.bodies ){
         F_ext.col(body_pair.first) = rbdl.computeContactSpatialForceOnBody(body_pair.first);
@@ -114,7 +118,8 @@ Eigen::MatrixXd computeExternalTorques(const Model::Robot& robot){
     return F_ext;
 }
 
-Eigen::VectorXd computeControl(const Model::Robot& robot, const Eigen::VectorXd& q, const Eigen::VectorXd& qdot, const Eigen::VectorXd& q_des){
+template<typename RobotType>
+Eigen::VectorXd computeControl(const RobotType& robot, const Eigen::VectorXd& q, const Eigen::VectorXd& qdot, const Eigen::VectorXd& q_des){
     Eigen::VectorXd tau_pd = Eigen::VectorXd::Zero(robot.dof);
     Eigen::VectorXd zeros  = Eigen::VectorXd::Zero(robot.dof);
     Eigen::MatrixXd F_ext = Eigen::MatrixXd::Zero(6,robot.bodies.size()+1);
@@ -129,7 +134,7 @@ Eigen::VectorXd computeControl(const Model::Robot& robot, const Eigen::VectorXd&
         const double Kp = 80.0;
         const double Kd =  8.0;
 
-        for (int i = 0; i < joint.dof; i++) {
+        for (int i = 0; i < joint.DOF; i++) {
             int idx = joint.dof_idx[i];
 
             double e   = q_des[idx]  - q[idx];
@@ -137,7 +142,7 @@ Eigen::VectorXd computeControl(const Model::Robot& robot, const Eigen::VectorXd&
             double cmd = Kp*e + Kd*de;
 
             // clamp to torque limit
-            cmd = std::clamp(cmd, -joint.tau_max[i], joint.tau_max[i]);
+            cmd = std::clamp(cmd, MIN_TORQUE, MAX_TORQUE);
             tau_pd[idx] = cmd;
         }
     }
@@ -147,7 +152,7 @@ Eigen::VectorXd computeControl(const Model::Robot& robot, const Eigen::VectorXd&
 }
 
 
-void initSim(Model::Robot& robot){
+void initSim(Model::Robot<DOF>& robot){
     // initialize simulator state sized to robot DOF
     sim_state.init(robot.dof);
     sim_config.dt     =  0.002;
@@ -182,11 +187,11 @@ int main(int argc, char** v){
     std::signal(SIGSEGV, signal_handler);
 
     // import robot
-    robot = buildPlanarLeg();
-    rbdl.init(robot);
+    robot_leg = buildPlanarLeg<DOF>();
+    rbdl.init(robot_leg);
 
     // init robot
-    initSim(robot);
+    initSim(robot_leg);
 
     flg_run = true;
 

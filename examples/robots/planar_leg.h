@@ -8,11 +8,11 @@
 #include <chrono>
 #include <mutex>
 
-
-Model::Robot buildPlanarLeg() {
+template<int DOF>
+Model::Robot<DOF> buildPlanarLeg() {
     // define the robot
-    Model::Robot planar_leg;
-    planar_leg.dof     = 8;    // 6 free + 1 hip + 1 ankle
+    Model::Robot<DOF> planar_leg;
+    // planar_leg.dof     = DOF;    // 6 free + 1 hip + 1 ankle
     planar_leg.root_id = -1;
     planar_leg.name    = "2D_Leg";
 
@@ -29,10 +29,10 @@ Model::Robot buildPlanarLeg() {
                         0.0 , upper_leg.mass * (h * h / 12 + r * r / 4) , 0.0 ,
                         0.0 , 0.0 , upper_leg.mass * (r * r / 2);
 
-        upper_leg.T_joint_body = Eigen::Matrix4d::Identity();
+        upper_leg.joint_T_body = Eigen::Matrix4d::Identity();
         Eigen::Vector3d p(0.0, 0.0, h/2.0);
-        upper_leg.T_joint_body.topLeftCorner<3,3>()  = Utils::Ry(-M_PI/2);
-        upper_leg.T_joint_body.topRightCorner<3,1>() = -Utils::Ry(-M_PI/2)*p;
+        upper_leg.joint_T_body.topLeftCorner<3,3>()  = Utils::Ry(-M_PI/2);
+        upper_leg.joint_T_body.topRightCorner<3,1>() = -Utils::Ry(-M_PI/2)*p;
     }
     planar_leg.bodies[upper_leg.id] = upper_leg;
 
@@ -49,10 +49,10 @@ Model::Robot buildPlanarLeg() {
         lower_leg.I        << lower_leg.mass * (h * h / 12 + r * r / 4) , 0.0 , 0.0 ,
                             0.0 , lower_leg.mass * (h * h / 12 + r * r / 4) , 0.0 ,
                             0.0 , 0.0 , lower_leg.mass * (r * r / 2);
-        lower_leg.T_joint_body     = Eigen::Matrix4d::Identity();
+        lower_leg.joint_T_body     = Eigen::Matrix4d::Identity();
         Eigen::Vector3d p(0.0 , 0.0 , h/2);
-        lower_leg.T_joint_body.topLeftCorner<3,3>() = Utils::Ry(-M_PI/2);
-        lower_leg.T_joint_body.topRightCorner<3,1>() = -Utils::Ry(-M_PI/2)*p;
+        lower_leg.joint_T_body.topLeftCorner<3,3>() = Utils::Ry(-M_PI/2);
+        lower_leg.joint_T_body.topRightCorner<3,1>() = -Utils::Ry(-M_PI/2)*p;
     }
     planar_leg.bodies[lower_leg.id] = lower_leg;
 
@@ -69,10 +69,10 @@ Model::Robot buildPlanarLeg() {
         foot.I        << foot.mass * (w * w / 12 ) , 0.0 , 0.0 ,
                             0.0 , foot.mass * (l * l / 12) , 0.0 ,
                             0.0 , 0.0 , foot.mass * ((l * l + w * w )/ 12);
-        foot.T_joint_body     = Eigen::Matrix4d::Identity();
+        foot.joint_T_body     = Eigen::Matrix4d::Identity();
         Eigen::Vector3d p(0.0 , 0.0 , h/2);
-        foot.T_joint_body.topLeftCorner<3,3>()  = Utils::Rx(M_PI/2);
-        foot.T_joint_body.topRightCorner<3,1>() = -Utils::Rx(M_PI/2)*p;
+        foot.joint_T_body.topLeftCorner<3,3>()  = Utils::Rx(M_PI/2);
+        foot.joint_T_body.topRightCorner<3,1>() = -Utils::Rx(M_PI/2)*p;
 
     }
     planar_leg.bodies[foot.id] = foot;
@@ -123,7 +123,7 @@ Model::Robot buildPlanarLeg() {
     knee.name           = "knee";
     knee.parent_body_id = 0;        // thigh body
     knee.child_body_id  = 1;        // shin body
-    knee.dof_index      = std::vector<int>(1,6);        
+    knee.dof_idx        = std::vector<int>(1,6);        
     knee.type           = Model::JointType::Revolute;
     knee.T              = Eigen::Matrix4d::Identity();
     knee.T.topRightCorner<3,1>() << l_thigh , 0.0, 0.0 ;  // offset from hip to knee along x
@@ -146,7 +146,7 @@ Model::Robot buildPlanarLeg() {
     ankle.name           = "ankle";
     ankle.parent_body_id = 1;        // thigh body
     ankle.child_body_id  = 2;        // shin body
-    ankle.dof_index      = std::vector<int>(1,7);        
+    ankle.dof_idx        = std::vector<int>(1,7);        
     ankle.type           = Model::JointType::Revolute;
     ankle.T              = Eigen::Matrix4d::Identity();
     ankle.T.topRightCorner<3,1>() = Eigen::Vector3d(l_lower, 0.0, 0.0);  // offset from hip to ankle along x
@@ -165,8 +165,8 @@ Model::Robot buildPlanarLeg() {
     return planar_leg;
 }
 
-
-void initSim(Model::Robot& robot);
+template<typename RobotType>
+void initSim(RobotType& robot);
 
 
 void run();
@@ -174,15 +174,15 @@ void run();
 
 void runController();
 
-
-void computeExternalTorques(const Model::Robot& robot);
+template<typename RobotType>
+Eigen::MatrixXd computeExternalTorques(const RobotType& robot);
 
 
 void stop();
 
-
+template<typename RobotType>
 Eigen::VectorXd computeControl(
-    const Model::Robot& robot,
+    const RobotType& robot,
     const Eigen::VectorXd& q,
     const Eigen::VectorXd& qdot,
-    const Eigen::VectorXd& q_des)
+    const Eigen::VectorXd& q_des);
