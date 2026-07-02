@@ -79,7 +79,7 @@ namespace Model{
     };
 
     struct Site{
-        int attached_body_id;
+        int attached_body_id=-2;      
         Eigen::MatrixXd screw_axis;   // S = [[v,w]]
         Eigen::Matrix4d T;            // in body frame
     };
@@ -92,6 +92,7 @@ namespace Model{
     template<int DOF>
     struct Robot {
         int root_id;
+        int last_body_id;
         constexpr static int dof = DOF;
         std::string name;    
 
@@ -109,7 +110,7 @@ namespace Model{
 
 }
 
-
+#include "model.hpp"
 
 
 

@@ -13,10 +13,7 @@ namespace Dynamics{
 
             ~RigidBodyDynamics();
 
-            void init(RobotType& bot){
-                robot = bot;
-                gravity = 9.8;
-            }
+            void init(RobotType& bot);
 
             Eigen::Matrix4d forwardKinematics(
                 RobotType &robot,
@@ -39,7 +36,7 @@ namespace Dynamics{
                 const Eigen::VectorXd& qdot, 
                 const Eigen::VectorXd& tau,
                 const Eigen::MatrixXd& F_ext,
-                const Model::Site& site
+                Model::Site site = Model::Site()
             );
 
             // Recursive Newton-Euler (inverse dynamics)
@@ -49,7 +46,7 @@ namespace Dynamics{
                 const Eigen::VectorXd& qdot,
                 const Eigen::VectorXd& qddot,
                 const Eigen::MatrixXd& F_ext,
-                const Model::Site& site
+                Model::Site site = Model::Site()
             );
     
             // Mass matrix M(q)
@@ -87,6 +84,7 @@ namespace Dynamics{
 }
 
 
+#include "dynamics.hpp"
 
 
 

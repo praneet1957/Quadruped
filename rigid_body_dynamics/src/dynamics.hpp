@@ -6,6 +6,20 @@ double GROUND_REFERENCE = 0.0;
 double CONTACT_KP = 1000.0;
 
 template<typename RobotType>
+RigidBodyDynamics<RobotType>::RigidBodyDynamics()
+    : gravity(9.8)
+{}
+
+template<typename RobotType>
+RigidBodyDynamics<RobotType>::~RigidBodyDynamics() = default;
+
+template<typename RobotType>
+void RigidBodyDynamics<RobotType>::init(RobotType& bot){
+                robot = bot;
+                gravity = 9.8;
+}
+
+template<typename RobotType>
 Eigen::Matrix4d RigidBodyDynamics<RobotType>::obtainSitePose(RobotType &robot, const Eigen::VectorXd& qpos, const Model::Site& site){
     // obtain the transform from the body to site.
     int id_site_body = site.attached_body_id;
@@ -47,7 +61,7 @@ void RigidBodyDynamics<RobotType>::forward(RobotType &robot, const Eigen::Vector
         joint.update(qpos);
         joint.world_T_joint = world_T_curr_joint*joint.T_curr;
         world_T_curr_joint  = joint.world_T_joint;
-        if (robot.graph.at(node.parent_body_id)){
+        if (robot.graph.find(node.parent_body_id) != robot.graph.end()){
             node            = robot.graph.at(node.parent_body_id);
         } else {
             break;
@@ -83,16 +97,21 @@ Eigen::MatrixXd RigidBodyDynamics<RobotType>::computeKinematicJacobian(RobotType
 }
 
 template<typename RobotType>
-Eigen::VectorXd RigidBodyDynamics<RobotType>::forwardDynamics(const Eigen::VectorXd& q, const Eigen::VectorXd& qdot,  const Eigen::VectorXd& tau, const Eigen::MatrixXd& F_ext, const Model::Site& site){
+Eigen::VectorXd RigidBodyDynamics<RobotType>::forwardDynamics(const Eigen::VectorXd& q, const Eigen::VectorXd& qdot,  const Eigen::VectorXd& tau, const Eigen::MatrixXd& F_ext, Model::Site site){
 
     // need them root→site order for world_T_joint computation
     std::vector<int> chain;
+    if(site.attached_body_id == -2) {
+        site.attached_body_id = robot.last_body_id;
+        site.T                = Eigen::Matrix4d::Identity();
+        site.screw_axis       = Eigen::MatrixXd::Zero(6,RobotType::dof);
+    } 
     Model::rootToSiteChain(robot, site, chain);
 
     Eigen::MatrixXd M                   = Eigen::MatrixXd::Zero(robot.dof, robot.dof);
     Eigen::Matrix<double,6,6> I_spatial = Eigen::Matrix<double,6,6>::Zero();
     Eigen::MatrixXd J                   = computeKinematicJacobian(robot, q ,site );
-    Eigen::VectorXd F                   = Eigen::Vector<double,6>::Zero();
+    Eigen::VectorXd F                   = Eigen::VectorXd::Zero(6);
 
     for (auto joint_id : chain ){
         auto joint               = robot.joints[joint_id];
@@ -112,13 +131,18 @@ Eigen::VectorXd RigidBodyDynamics<RobotType>::forwardDynamics(const Eigen::Vecto
 }
 
 template<typename RobotType>
-Eigen::VectorXd RigidBodyDynamics<RobotType>::inverseDynamics(const Eigen::VectorXd& q, const Eigen::VectorXd& qdot,const Eigen::VectorXd& qddot, const Eigen::MatrixXd& F_ext, const Model::Site& site){
+Eigen::VectorXd RigidBodyDynamics<RobotType>::inverseDynamics(const Eigen::VectorXd& q, const Eigen::VectorXd& qdot,const Eigen::VectorXd& qddot, const Eigen::MatrixXd& F_ext, Model::Site site){
     
     Eigen::MatrixXd V     = Eigen::MatrixXd::Zero(6,robot.bodies.size());
-    Eigen::VectorXd V_dot = Eigen::MatrixXd::Zero(6,robot.bodies.size());
+    Eigen::MatrixXd V_dot = Eigen::MatrixXd::Zero(6,robot.bodies.size());
     Eigen::MatrixXd F     = Eigen::MatrixXd::Zero(6,robot.bodies.size()+1);
-    Eigen::MatrixXd tau   = Eigen::Matrix<double,RobotType::dof,1>::Zero();
+    Eigen::VectorXd tau   = Eigen::VectorXd::Zero(RobotType::dof);
     std::vector<int> chain;
+    if(site.attached_body_id == -2) {
+        site.attached_body_id = robot.last_body_id;
+        site.T                = Eigen::Matrix4d::Identity();
+        site.screw_axis       = Eigen::MatrixXd::Zero(6,RobotType::dof);
+    } 
     Model::rootToSiteChain(robot, site, chain);
     Eigen::Vector<double, 6> V_prev     = Eigen::Vector<double,6>::Zero();
     Eigen::Vector<double, 6> V_dot_prev = Eigen::Vector<double,6>::Zero();
@@ -127,17 +151,17 @@ Eigen::VectorXd RigidBodyDynamics<RobotType>::inverseDynamics(const Eigen::Vecto
 
     for (auto& joint_id : chain){
         auto joint       = robot.joints[joint_id];
-        auto &V_cur      = V.col(joint.dof_idx.front(),joint.dof_idx.back());
-        auto &V_dot_cur  = V_dot.col(joint.dof_idx.front(),joint.dof_idx.back());
-        
+        auto V_cur      = V.middleCols(joint.dof_idx.front(), joint.dof_idx.size());
+        auto V_dot_cur  = V_dot.middleCols(joint.dof_idx.front(), joint.dof_idx.size());
+
         if (joint_id == chain[0]){
             // Initialization of V_0 and V_dot_0
             V_prev            = Eigen::Vector<double,6>::Zero();
             V_dot_prev        = Eigen::Vector<double,6>::Zero();
             V_dot_prev[2]     = -gravity;
         } else {
-            V_prev           = V.col(parent_body_id);
-            V_dot_prev       = V_dot.col(parent_body_id);
+            V_prev           = V.middleCols(parent_body_id,   1);
+            V_dot_prev       = V_dot.middleCols(parent_body_id,   1);
         }
 
         V_cur                = joint.screw_axis*qdot.segment(joint.dof_idx.front(),joint.dof_idx.back()) 
@@ -155,8 +179,8 @@ Eigen::VectorXd RigidBodyDynamics<RobotType>::inverseDynamics(const Eigen::Vecto
         Eigen::Matrix<double,6,6> I_spatial ;
         auto joint                  = robot.joints[joint_id];
         int body_id                 = joint.child_body_id;
-        computeSpatialMatrix(robot, body_id, I_spatial);
-        Utils::SE3 V_i              = Utils::hat(V.col(joint.dof_idx.front(),joint.dof_idx.back()));
+        Model::computeSpatialMatrix(robot, body_id, I_spatial);
+        Utils::SE3 V_i              = Utils::hat(V.middleCols(joint.dof_idx.front(), joint.dof_idx.size()));
         F.col(body_id)              = Utils::Adj(joint.T).transpose()*F.col(prev_body_id)+ I_spatial*V_dot.col(body_id) - Utils::Adj(V_i)*I_spatial*V.col(body_id) + F_ext.col(body_id);
         tau.segment(joint.dof_idx.front(), joint.dof_idx.back())  = F.col(body_id).transpose()*joint.screw_axis;
         prev_body_id                = body_id;
@@ -172,23 +196,24 @@ Utils::Twist RigidBodyDynamics<RobotType>::computeContactSpatialForceOnBody( con
     auto body = robot.bodies.at(body_id);
     auto joint = robot.joints.at(robot.graph.at(body_id).joint_id);
     Eigen::Matrix4d world_T_body = joint.world_T_joint*body.joint_T_body;
-    Eigen::VectorXd F_world(0.0, 0.0, 0.0, 1.0);
+    Eigen::Vector4d F_world(0.0, 0.0, 0.0, 1.0);
     Eigen::Vector3d F_total(0.0, 0.0, 0.0);
     Eigen::Vector3d tau_total(0.0, 0.0, 0.0);
 
     for(const Model::ContactPoint&  pt : body.contact_pts){
-        Eigen::VectorXd pt_hom(pt.pos[0],pt.pos[1],pt.pos[2],1.0);
-        Eigen::VectorXd pt_world= world_T_body*pt_hom;
+        Eigen::Vector4d pt_hom(pt.pos[0],pt.pos[1],pt.pos[2],1.0);
+        Eigen::Vector4d pt_world= world_T_body*pt_hom;
         if (pt_world[2] < GROUND_REFERENCE ){
             F_world[2] = CONTACT_KP * (pt_world[2]-GROUND_REFERENCE) ;
         } else {
             continue;
         }
         
-        Eigen::Vector3d F_body = world_T_body.inverse()*F_world;
-        Eigen::Vector3d tau    = (pt.pos).cross(F_body);
+        Eigen::Vector4d F_body = world_T_body.inverse()*F_world;
+        Eigen::Vector3d F_body_3d(F_body[0],F_body[1],F_body[2]);
+        Eigen::Vector3d tau    = (pt.pos).cross(F_body_3d);
 
-        F_total   += F_body;
+        F_total   += F_body_3d;
         tau_total += tau;
     }
 
