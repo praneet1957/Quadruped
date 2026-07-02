@@ -5,11 +5,11 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_library(model src/model.cpp)
-target_link_libraries(model PUBLIC utilities)
-target_include_directories(model PRIVATE include)
+add_library(model INTERFACE)
+target_link_libraries(model INTERFACE utilities)
+target_include_directories(model INTERFACE include src)
 
-add_executable(${PROJECT_NAME} src/dynamics.cpp)
-target_include_directories(${PROJECT_NAME} PRIVATE include model )
-target_link_libraries(${PROJECT_NAME} PUBLIC utilities)
+add_library(rbdl INTERFACE)
+target_include_directories(rbdl INTERFACE include src)
+target_link_libraries(rbdl INTERFACE model utilities)
 
