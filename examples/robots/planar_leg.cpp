@@ -5,6 +5,7 @@ Utils::SimState sim_state;
 Utils::SimConfig sim_config;
 std::thread th_env;
 std::thread th_controller;
+std::thread th_visualizer;
 Eigen::VectorXd control_input;
 constexpr static int DOF = 8;  // 6 free + 1 hip + 1 ankle
 Model::Robot<DOF> robot_leg;
@@ -109,6 +110,46 @@ void runController(){
 
 }
 
+
+void runVisualizer(){
+
+    int t_sleep_ms = 50; // 20 Hz
+    Eigen::VectorXd q_local, qdot_local, qddot_local, tau_local;
+    double t_local;
+    int step_local;
+
+
+    try {
+        while (flg_run) {
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(t_sleep_ms)
+            );
+
+            {
+                std::lock_guard<std::mutex> lock(m_state);
+                q_local     = sim_state.q;
+                qdot_local  = sim_state.qdot;
+                qddot_local = sim_state.qddot;
+                tau_local   = sim_state.tau;
+                t_local     = sim_state.t;
+                step_local  = sim_state.step;
+            }
+
+            Utils::Simstate state{q_local, qdot_local, qddot_local, tau_local, t_local, step_local};
+            std::cout << "  t="     << std::fixed << std::setprecision(3) << state.t
+                      << "  knee="  << state.q[6]
+                      << "  ankle=" << state.q[7]
+                      << "  tau=["  << state.tau[6] << ", " << state.tau[7] << "]\n";
+        }
+    }
+    catch (const std::exception& e) {
+        std::cout << "Caught Exception: " << e.what() << std::endl;
+    }
+    catch (...) {
+        std::cout << "Unknown Exception" << std::endl;
+    }
+}
+
 template<typename RobotType>
 Eigen::MatrixXd computeExternalTorques(const RobotType& robot){
     Eigen::MatrixXd F_ext = Eigen::MatrixXd::Zero(6,robot.bodies.size()+1);
@@ -200,6 +241,9 @@ int main(int argc, char** v){
 
     // run the controller
     th_controller = std::thread(runController);
+
+    // run the visualizer
+    th_visualizer = std::thread(runVisualizer);
 
     while(flg_run){
         std::this_thread::sleep_for(std::chrono::milliseconds(1000));
