@@ -82,7 +82,7 @@ Model::Robot<DOF> buildPlanarLeg() {
     hip.id             = 0;        
     hip.name           = "hip";
     hip.parent_body_id = planar_leg.root_id;        // robot route
-    hip.child_body_id  = 0;                         // thigh body
+    hip.child_body_id  = upper_leg.id;              // thigh body
     hip.type           = Model::JointType::Free;
     hip.T              = Eigen::Matrix4d::Identity();
     hip.T_curr         = hip.T;   // initialise to rest pose
@@ -111,8 +111,8 @@ Model::Robot<DOF> buildPlanarLeg() {
     hip.screw_axis.resize(6,6);
     hip.screw_axis.setIdentity();
 
-    planar_leg.joints[hip.id]           = hip;
-    planar_leg.graph[hip.child_body_id] = {hip.parent_body_id, hip.id};
+    planar_leg.joints[hip.id]            = hip;
+    planar_leg.graph[planar_leg.root_id] = {-10,-10, hip.id};
 
     double l_thigh = planar_leg.bodies[0].bb_dim[2];
     double l_lower = planar_leg.bodies[1].bb_dim[2];
@@ -121,8 +121,8 @@ Model::Robot<DOF> buildPlanarLeg() {
     Model::Joint knee;
     knee.id             = 1;        
     knee.name           = "knee";
-    knee.parent_body_id = 0;        // thigh body
-    knee.child_body_id  = 1;        // shin body
+    knee.parent_body_id = upper_leg.id;        // thigh body
+    knee.child_body_id  = lower_leg.id;        // shin body
     knee.dof_idx        = std::vector<int>(1,6);        
     knee.type           = Model::JointType::Revolute;
     knee.T              = Eigen::Matrix4d::Identity();
@@ -137,15 +137,16 @@ Model::Robot<DOF> buildPlanarLeg() {
     knee.q              = {0.0};
 
     planar_leg.joints[knee.id] = knee;
-    planar_leg.graph[knee.child_body_id] = {knee.parent_body_id, knee.id};
+    planar_leg.graph[hip.child_body_id]  = {planar_leg.root_id, hip.id, knee.id};
+
 
 
     // ankle
     Model::Joint ankle;
     ankle.id             = 2;
     ankle.name           = "ankle";
-    ankle.parent_body_id = 1;        // thigh body
-    ankle.child_body_id  = 2;        // shin body
+    ankle.parent_body_id = lower_leg.id;    // shin body
+    ankle.child_body_id  = foot.id;        // foot body
     ankle.dof_idx        = std::vector<int>(1,7);        
     ankle.type           = Model::JointType::Revolute;
     ankle.T              = Eigen::Matrix4d::Identity();
@@ -160,7 +161,10 @@ Model::Robot<DOF> buildPlanarLeg() {
     ankle.q              = {0.0};
 
     planar_leg.joints[ankle.id] = ankle;
-    planar_leg.graph[ankle.child_body_id] = {ankle.parent_body_id, ankle.id};
+    planar_leg.graph[ankle.child_body_id] = {lower_leg.id, ankle.id, -4};
+    planar_leg.graph[knee.child_body_id] = {upper_leg.id, knee.id, ankle.id};
+    planar_leg.last_body_id = foot.id;
+
 
     return planar_leg;
 }
