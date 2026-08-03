@@ -28,12 +28,12 @@ Eigen::Matrix4d RigidBodyDynamics<RobotType>::obtainSitePose(RobotType &robot, c
     // obtain transform of that particular body to ground.
     auto current_node = robot.graph[id_site_body];
     while(current_node.parent_body_id != robot.root_id){
-        auto joint = robot.joints[current_node.joint_id];
-        ground_T_site = joint.T_curr*ground_T_site;
+        auto joint     = robot.joints[current_node.parent_joint_id];
+        ground_T_site  = joint.T_curr*ground_T_site;
         current_node   = robot.graph.at(current_node.parent_body_id);
     }
 
-    ground_T_site = robot.joints[current_node.joint_id].T_curr*ground_T_site;
+    ground_T_site = robot.joints[current_node.parent_joint_id].T_curr*ground_T_site;
     return ground_T_site;
 }
 
@@ -57,15 +57,16 @@ void RigidBodyDynamics<RobotType>::forward(RobotType &robot, const Eigen::Vector
     Eigen::Matrix4d world_T_curr_joint = Eigen::Matrix4d::Identity();
 
     while(true){
-        auto& joint         = robot.joints.at(node.joint_id);
+        auto& joint         = robot.joints.at(node.child_joint_id);
         joint.update(qpos);
         joint.world_T_joint = world_T_curr_joint*joint.T_curr;
-        world_T_curr_joint  = joint.world_T_joint;
-        if (robot.graph.find(node.parent_body_id) != robot.graph.end()){
-            node            = robot.graph.at(node.parent_body_id);
-        } else {
-            break;
-        } 
+        if (robot.graph.find(joint.child_body_id) != robot.graph.end()){
+            node            = robot.graph.at(joint.child_body_id);
+            if (robot.joints.find(node.child_joint_id) == robot.joints.end())
+                break;
+            else;
+        } else 
+            break;        
     }
 }
 
@@ -80,7 +81,7 @@ Eigen::MatrixXd RigidBodyDynamics<RobotType>::computeKinematicJacobian(RobotType
 
     // need them root→site order for world_T_joint computation
     std::vector<int> chain;
-    Model::rootToSiteChain(robot, site, chain);
+    Model::rootToSiteChain(robot, chain, site);
 
     Eigen::Matrix4d world_T_joint = Eigen::Matrix4d::Identity();
 
@@ -101,12 +102,7 @@ Eigen::VectorXd RigidBodyDynamics<RobotType>::forwardDynamics(const Eigen::Vecto
 
     // need them root→site order for world_T_joint computation
     std::vector<int> chain;
-    if(site.attached_body_id == -2) {
-        site.attached_body_id = robot.last_body_id;
-        site.T                = Eigen::Matrix4d::Identity();
-        site.screw_axis       = Eigen::MatrixXd::Zero(6,RobotType::dof);
-    } 
-    Model::rootToSiteChain(robot, site, chain);
+    Model::rootToSiteChain(robot, chain, site);
 
     Eigen::MatrixXd M                   = Eigen::MatrixXd::Zero(robot.dof, robot.dof);
     Eigen::Matrix<double,6,6> I_spatial = Eigen::Matrix<double,6,6>::Zero();
@@ -138,12 +134,8 @@ Eigen::VectorXd RigidBodyDynamics<RobotType>::inverseDynamics(const Eigen::Vecto
     Eigen::MatrixXd F     = Eigen::MatrixXd::Zero(6,robot.bodies.size()+1);
     Eigen::VectorXd tau   = Eigen::VectorXd::Zero(RobotType::dof);
     std::vector<int> chain;
-    if(site.attached_body_id == -2) {
-        site.attached_body_id = robot.last_body_id;
-        site.T                = Eigen::Matrix4d::Identity();
-        site.screw_axis       = Eigen::MatrixXd::Zero(6,RobotType::dof);
-    } 
-    Model::rootToSiteChain(robot, site, chain);
+
+    Model::rootToSiteChain(robot, chain, site);
     Eigen::Vector<double, 6> V_prev     = Eigen::Vector<double,6>::Zero();
     Eigen::Vector<double, 6> V_dot_prev = Eigen::Vector<double,6>::Zero();
 
