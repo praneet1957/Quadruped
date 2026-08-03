@@ -86,7 +86,8 @@ namespace Model{
 
     struct KinematicNode {
         int parent_body_id;          // parent body id if root then root id
-        int joint_id;                // joint connecting this body to parent
+        int parent_joint_id;         // joint connecting this body to parent
+        int child_joint_id;          // joint connecting this body to child
     };
 
     template<int DOF>
@@ -103,7 +104,7 @@ namespace Model{
 
     // TO:DO know a way to obtain max joint dof pose
     template<typename RobotType>
-    void rootToSiteChain(const RobotType &robot, const Site& site, std::vector<int> id_chain);
+    void rootToSiteChain(const RobotType &robot, std::vector<int>& id_chain, const Site& site = Site());
 
     template<typename RobotType>
     void computeSpatialMatrix(const RobotType &robot, const int body_id, Eigen::Matrix<double,6,6>& I_spatial);
