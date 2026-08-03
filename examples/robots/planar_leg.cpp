@@ -65,7 +65,8 @@ void run() {
                     },
                     sim_config.dt);
             }
-
+            sim_state.t    += sim_config.dt;
+            sim_state.step += 1;
         }
     }
     catch (const std::exception& e) {
@@ -113,7 +114,7 @@ void runController(){
 
 void runVisualizer(){
 
-    int t_sleep_ms = 50; // 20 Hz
+    int t_sleep_ms = 500; // 2 Hz
     Eigen::VectorXd q_local, qdot_local, qddot_local, tau_local;
     double t_local;
     int step_local;
@@ -135,8 +136,8 @@ void runVisualizer(){
                 step_local  = sim_state.step;
             }
 
-            Utils::Simstate state{q_local, qdot_local, qddot_local, tau_local, t_local, step_local};
-            std::cout << "  t="     << std::fixed << std::setprecision(3) << state.t
+            Utils::SimState state{q_local, qdot_local, qddot_local, tau_local, t_local, step_local};
+            std::cout << "  t="     << state.t
                       << "  knee="  << state.q[6]
                       << "  ankle=" << state.q[7]
                       << "  tau=["  << state.tau[6] << ", " << state.tau[7] << "]\n";
