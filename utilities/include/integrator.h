@@ -10,7 +10,7 @@ using stepFn = std::function<Eigen::VectorXd(
     const Eigen::VectorXd&,   // q
     const Eigen::VectorXd&,   // q_dot
     const Eigen::VectorXd&,   // tau
-    const Eigen::VectorXd&    // F_ext
+    const Eigen::MatrixXd&    // F_ext
 )>;
 
 namespace Utils{
@@ -21,7 +21,7 @@ public:
                       Eigen::VectorXd& q_dot,
                       Eigen::VectorXd& q_ddot,
                       const Eigen::VectorXd& tau,
-                      const Eigen::VectorXd& F_ext,
+                      const Eigen::MatrixXd& F_ext,
                       const stepFn& f,
                       double dt) = 0;
     virtual ~IntegratorBase() = default;
@@ -34,7 +34,7 @@ public:
               Eigen::VectorXd& q_dot,
               Eigen::VectorXd& q_ddot,
               const Eigen::VectorXd& tau,
-              const Eigen::VectorXd& F_ext,
+              const Eigen::MatrixXd& F_ext,
               const stepFn& f,
               double dt) override
     {   
@@ -49,7 +49,7 @@ public:
               Eigen::VectorXd& q_dot,
               Eigen::VectorXd& q_ddot,
               const Eigen::VectorXd& tau,
-              const Eigen::VectorXd& F_ext,
+              const Eigen::MatrixXd& F_ext,
               const stepFn& f,
               double dt) override {
         // k1

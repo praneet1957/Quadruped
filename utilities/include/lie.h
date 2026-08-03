@@ -57,13 +57,16 @@ inline SE3 expMap(const Twist& xi, double theta) { // check this function once
     return T;
 }
 
-// [v; ω] convention — linear first
-// power utility
-inline se3 hat(const Twist& xi) {
-    se3 Xi = se3::Identity();
-    Xi.topLeftCorner<3,3>()  = skew(xi.tail<3>());   // ω× — now tail
-    Xi.topRightCorner<3,1>() = xi.head<3>();                // v  — now head
-    return Xi;
+inline se3 hat(const Eigen::MatrixXd& xi) {
+    se3 X = se3::Identity();
+    for(int i = 0; i < xi.cols(); ++i) {
+        Twist twist = xi.col(i);
+        se3 Xi = se3::Identity();
+        Xi.topLeftCorner<3,3>()  = skew(twist.tail<3>());   // ω× — now tail
+        Xi.topRightCorner<3,1>() = twist.head<3>();  
+        X = X * Xi;
+    }
+    return X;
 }
 
 // inverse of the hat 
@@ -75,7 +78,7 @@ inline Twist vee(const se3& Xi) {
 }
 
 
-inline Adjoint Adj(const SE3 &T){
+inline Adjoint Adj(const SE3& T){
     Eigen::Matrix3d R        = T.topLeftCorner<3,3>();
     Eigen::Vector3d p        = T.topRightCorner<3,1>();
     Adjoint adj       = Adjoint::Identity();
