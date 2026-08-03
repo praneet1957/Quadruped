@@ -15,7 +15,7 @@ RigidBodyDynamics<RobotType>::~RigidBodyDynamics() = default;
 
 template<typename RobotType>
 void RigidBodyDynamics<RobotType>::init(RobotType& bot){
-                robot = bot;
+                robot   = bot;
                 gravity = 9.8;
 }
 
@@ -72,10 +72,10 @@ void RigidBodyDynamics<RobotType>::forward(RobotType &robot, const Eigen::Vector
 
 template<typename RobotType>
 Eigen::MatrixXd RigidBodyDynamics<RobotType>::computeKinematicJacobian(RobotType &robot, const Eigen::VectorXd& qpos, const Model::Site& site){
-    // Jacobian x_dot = Jq_dot
+    // Jacobian x_dot = J x q_dot
     
     RobotType robo = robot;
-    forward(robo    , qpos);
+    forward( robo, qpos);
 
     Eigen::MatrixXd J = Eigen::MatrixXd::Zero(6, robot.dof);
 
