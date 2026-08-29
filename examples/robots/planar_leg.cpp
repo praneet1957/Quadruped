@@ -1,11 +1,12 @@
 #include "planar_leg.h"
 
 std::atomic<bool> flg_run = false;
+std::atomic<bool> flg_paused = false;
+std::atomic<bool> flg_finished = false;
 Utils::SimState sim_state;
 Utils::SimConfig sim_config;
 std::thread th_env;
 std::thread th_controller;
-std::thread th_visualizer;
 Eigen::VectorXd control_input;
 constexpr static int DOF = 8;  // 6 free + 1 hip + 1 ankle
 Model::Robot<DOF> robot_leg;
@@ -18,11 +19,12 @@ double MAX_TORQUE =  100.0;
 
 
 // Init poses of the Arm
-double q_init_arr[DOF] = {0.0, 0.0, 1.1, 0.0, -M_PI/2, 0.0, 0.0, 0.0};
+double q_init_arr[DOF] = {0.0, 0.0, 1.1, 0.0, 0.0, 0.0, 0.0, 0.0};
 Eigen::VectorXd q_init = Eigen::Map<Eigen::VectorXd>(q_init_arr, DOF);
 
 // desired joint configuration (initialized later to match robot DOF)
-Eigen::VectorXd q_des = Eigen::VectorXd::Zero(DOF);
+double q_des_arr[DOF] = {0.0, 0.0, 1.1, 0.0, 0.0, 0.0, 0.4, 0.0};
+Eigen::VectorXd q_des = Eigen::Map<Eigen::VectorXd>(q_des_arr, DOF);
 
 void signal_handler(int signal){
     flg_run = false;
@@ -39,8 +41,10 @@ void run() {
                 std::chrono::milliseconds(t_sleep_ms)
             );
 
+            if (flg_paused || flg_finished) continue;
+
             // F_Ext should come for environment
-            Eigen::MatrixXd F_ext = computeExternalTorques(robot_leg);
+            Eigen::MatrixXd F_ext = computeExternalTorques(robot_leg, sim_state.q, sim_state.qdot);
 
             // tau from the controller
             {
@@ -64,16 +68,24 @@ void run() {
                             return rbdl.forwardDynamics(q, qdot, tau, F_ext);
                     },
                     sim_config.dt);
+                sim_state.t    += sim_config.dt;
+                sim_state.step += 1;
+                sim_state.tau   = tau;
+                if (sim_state.t >= sim_config.sim_time) {
+                    sim_state.t = sim_config.sim_time;
+                    flg_finished = true;
+                    flg_paused = true;
+                }
             }
-            sim_state.t    += sim_config.dt;
-            sim_state.step += 1;
         }
     }
     catch (const std::exception& e) {
         std::cout << "Caught Exception: " << e.what() << std::endl;
+        flg_run = false;
     }
     catch (...) {
         std::cout << "Unknown Exception" << std::endl;
+        flg_run = false;
     }
 }
 
@@ -87,6 +99,8 @@ void runController(){
             std::this_thread::sleep_for(
                 std::chrono::milliseconds(t_sleep_ms)
             );
+
+            if (flg_paused || flg_finished) continue;
 
             {
                 std::lock_guard<std::mutex> lock(m_state);
@@ -103,9 +117,11 @@ void runController(){
     }
     catch (const std::exception& e) {
         std::cout << "Caught Exception: " << e.what() << std::endl;
+        flg_run = false;
     }
     catch (...) {
         std::cout << "Unknown Exception" << std::endl;
+        flg_run = false;
     }
 
 
@@ -113,49 +129,62 @@ void runController(){
 
 
 void runVisualizer(){
-
-    int t_sleep_ms = 500; // 2 Hz
-    Eigen::VectorXd q_local, qdot_local, qddot_local, tau_local;
-    double t_local;
-    int step_local;
-
-
     try {
-        while (flg_run) {
-            std::this_thread::sleep_for(
-                std::chrono::milliseconds(t_sleep_ms)
-            );
+        Visualizer::Visualizer visualizer;
+        if (!visualizer.init()) {
+            std::cerr << "Failed to initialize the graphical visualizer\n";
+            flg_run = false;
+            return;
+        }
 
+        while (flg_run && !visualizer.shouldClose()) {
+            Utils::SimState state;
             {
                 std::lock_guard<std::mutex> lock(m_state);
-                q_local     = sim_state.q;
-                qdot_local  = sim_state.qdot;
-                qddot_local = sim_state.qddot;
-                tau_local   = sim_state.tau;
-                t_local     = sim_state.t;
-                step_local  = sim_state.step;
+                state = sim_state;
             }
 
-            Utils::SimState state{q_local, qdot_local, qddot_local, tau_local, t_local, step_local};
-            std::cout << "  t="     << state.t
-                      << "  knee="  << state.q[6]
-                      << "  ankle=" << state.q[7]
-                      << "  tau=["  << state.tau[6] << ", " << state.tau[7] << "]\n";
+            Visualizer::Frame frame =
+                Visualizer::Detail::makeFrame(state, robot_leg);
+            frame.simulation_finished = flg_finished;
+            const Visualizer::Commands commands = visualizer.render(frame);
+            flg_paused = commands.paused || flg_finished;
+
+            if (commands.reset_requested) {
+                {
+                    std::lock_guard<std::mutex> lock(m_state);
+                    sim_state.q = q_init;
+                    sim_state.qdot.setZero();
+                    sim_state.qddot.setZero();
+                    sim_state.tau.setZero();
+                    sim_state.t = 0.0;
+                    sim_state.step = 0;
+                    flg_finished = false;
+                }
+                {
+                    std::lock_guard<std::mutex> lock(m_control);
+                    control_input.setZero();
+                }
+            }
         }
+
+        flg_run = false;
     }
     catch (const std::exception& e) {
         std::cout << "Caught Exception: " << e.what() << std::endl;
+        flg_run = false;
     }
     catch (...) {
         std::cout << "Unknown Exception" << std::endl;
+        flg_run = false;
     }
 }
 
 template<typename RobotType>
-Eigen::MatrixXd computeExternalTorques(const RobotType& robot){
+Eigen::MatrixXd computeExternalTorques(const RobotType& robot, const Eigen::VectorXd& q, const Eigen::VectorXd& qdot){
     Eigen::MatrixXd F_ext = Eigen::MatrixXd::Zero(6,robot.bodies.size()+1);
     for (const auto& body_pair : robot.bodies ){
-        F_ext.col(body_pair.first) = rbdl.computeContactSpatialForceOnBody(body_pair.first);
+        F_ext.col(body_pair.first) = rbdl.computeContactSpatialForceOnBody(body_pair.first, q, qdot);
     }
     return F_ext;
 }
@@ -167,14 +196,15 @@ Eigen::VectorXd computeControl(const RobotType& robot, const Eigen::VectorXd& q,
     Eigen::MatrixXd F_ext = Eigen::MatrixXd::Zero(6,robot.bodies.size()+1);
 
     Eigen::VectorXd tau_grav  = rbdl.inverseDynamics(q, zeros, zeros, F_ext); 
+    tau_grav.segment(0, 1).setZero(); // ignore free joint torques
 
     for (const auto& [id, joint] : robot.joints) {
         // free joint is unactuated — skip
         if (joint.type == Model::JointType::Free)  continue;
         if (joint.type == Model::JointType::Fixed) continue;
 
-        const double Kp = 80.0;
-        const double Kd =  8.0;
+        const double Kp =  10.0;
+        const double Kd =  2.0;
 
         for (int i = 0; i < joint.DOF; i++) {
             int idx = joint.dof_idx[i];
@@ -188,6 +218,8 @@ Eigen::VectorXd computeControl(const RobotType& robot, const Eigen::VectorXd& q,
             tau_pd[idx] = cmd;
         }
     }
+    tau_pd.segment(0, 6).setZero(); // ignore free joint torques
+    // std::cout << "tau_grav: " << tau_grav.transpose() << std::endl;
 
     return tau_grav + tau_pd;
 
@@ -198,6 +230,7 @@ void initSim(Model::Robot<DOF>& robot){
     // initialize simulator state sized to robot DOF
     sim_state.init(robot.dof);
     sim_config.dt     =  0.002;
+    sim_config.sim_time = 10.0;
     // sensible default controller timestep (seconds)
     sim_config.control_dt = 0.01;
 
@@ -243,12 +276,8 @@ int main(int argc, char** v){
     // run the controller
     th_controller = std::thread(runController);
 
-    // run the visualizer
-    th_visualizer = std::thread(runVisualizer);
-
-    while(flg_run){
-        std::this_thread::sleep_for(std::chrono::milliseconds(1000));
-    }
+    // GLFW event processing and the OpenGL context stay on the main thread.
+    runVisualizer();
     
     stop();
 
@@ -258,4 +287,3 @@ int main(int argc, char** v){
 
 
 }
-

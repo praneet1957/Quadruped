@@ -3,6 +3,7 @@
 #include "model.h"
 #include "dynamics.h"
 #include "utilities.h"
+#include "visualizer.h"
 #include <csignal>
 #include <atomic>
 #include <chrono>
@@ -33,6 +34,19 @@ Model::Robot<DOF> buildPlanarLeg() {
         Eigen::Vector3d p(0.0, 0.0, h/2.0);
         upper_leg.joint_T_body.topLeftCorner<3,3>()  = Utils::Ry(-M_PI/2);
         upper_leg.joint_T_body.topRightCorner<3,1>() = -Utils::Ry(-M_PI/2)*p;
+
+        // Ry(-pi/2) maps the local -x face toward nominal world -z.
+        for (const double y_sign : {-1.0, 1.0}) {
+            for (const double z_sign : {-1.0, 1.0}) {
+                Model::ContactPoint contact;
+                contact.body_id = upper_leg.id;
+                contact.pos = Eigen::Vector3d(
+                    -upper_leg.bb_dim[0] / 2.0,
+                    y_sign * upper_leg.bb_dim[1] / 2.0,
+                    z_sign * upper_leg.bb_dim[2] / 2.0);
+                upper_leg.contact_pts.insert(contact);
+            }
+        }
     }
     planar_leg.bodies[upper_leg.id] = upper_leg;
 
@@ -53,6 +67,19 @@ Model::Robot<DOF> buildPlanarLeg() {
         Eigen::Vector3d p(0.0 , 0.0 , h/2);
         lower_leg.joint_T_body.topLeftCorner<3,3>() = Utils::Ry(-M_PI/2);
         lower_leg.joint_T_body.topRightCorner<3,1>() = -Utils::Ry(-M_PI/2)*p;
+
+        // Ry(-pi/2) maps the local -x face toward nominal world -z.
+        for (const double y_sign : {-1.0, 1.0}) {
+            for (const double z_sign : {-1.0, 1.0}) {
+                Model::ContactPoint contact;
+                contact.body_id = lower_leg.id;
+                contact.pos = Eigen::Vector3d(
+                    -lower_leg.bb_dim[0] / 2.0,
+                    y_sign * lower_leg.bb_dim[1] / 2.0,
+                    z_sign * lower_leg.bb_dim[2] / 2.0);
+                lower_leg.contact_pts.insert(contact);
+            }
+        }
     }
     planar_leg.bodies[lower_leg.id] = lower_leg;
 
@@ -74,6 +101,20 @@ Model::Robot<DOF> buildPlanarLeg() {
         foot.joint_T_body.topLeftCorner<3,3>()  = Utils::Rx(M_PI/2);
         foot.joint_T_body.topRightCorner<3,1>() = -Utils::Rx(M_PI/2)*p;
 
+        // The foot body is rotated by Rx(pi/2), so its local -y face points
+        // toward world -z at the nominal pose. Use all four corners of that
+        // face as ground-contact candidates.
+        for (const double x_sign : {-1.0, 1.0}) {
+            for (const double z_sign : {-1.0, 1.0}) {
+                Model::ContactPoint contact;
+                contact.body_id = foot.id;
+                contact.pos = Eigen::Vector3d(
+                    x_sign * l / 2.0,
+                    -w / 2.0,
+                    z_sign * h / 2.0);
+                foot.contact_pts.insert(contact);
+            }
+        }
     }
     planar_leg.bodies[foot.id] = foot;
 
@@ -178,8 +219,10 @@ void run();
 
 void runController();
 
+void runVisualizer();
+
 template<typename RobotType>
-Eigen::MatrixXd computeExternalTorques(const RobotType& robot);
+Eigen::MatrixXd computeExternalTorques(const RobotType& robot, const Eigen::VectorXd& q, const Eigen::VectorXd& qdot);
 
 
 void stop();

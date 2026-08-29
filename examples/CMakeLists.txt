@@ -7,4 +7,4 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_executable(planar_leg robots/planar_leg.cpp)
 target_include_directories(planar_leg PRIVATE include robots)
-target_link_libraries(planar_leg PRIVATE rbdl model utilities)
+target_link_libraries(planar_leg PRIVATE rbdl model utilities visualizer)
