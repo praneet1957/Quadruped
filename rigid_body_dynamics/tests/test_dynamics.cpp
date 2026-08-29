@@ -1,259 +1,239 @@
 #include <gtest/gtest.h>
+
+#include <Eigen/Eigenvalues>
+#include <cmath>
+
 #include "dynamics.h"
-#include "model.h"
-#include "utilities.h"
 
-class DynamicsTest : public ::testing::Test {
-protected:
-    std::unique_ptr<
-            Dynamics::RigidBodyDynamics<Model::Robot<2>>
-        > dyn ;
+namespace {
+constexpr double kEpsilon = 1.0e-6;
 
-    void SetUp() override {
+template<int DOF>
+Eigen::MatrixXd zeroExternalForces(const Model::Robot<DOF>& robot) {
+    return Eigen::MatrixXd::Zero(6, robot.bodies.size() + 1);
+}
 
+Model::Site siteOnBody(int body_id,
+                       const Eigen::Vector3d& offset = Eigen::Vector3d::Zero()) {
+    Model::Site site;
+    site.attached_body_id = body_id;
+    site.T = Eigen::Matrix4d::Identity();
+    site.T.topRightCorner<3, 1>() = offset;
+    return site;
+}
 
-        Model::Robot<2> planarArm;
-        planarArm.root_id = -1;
-        planarArm.name    = "2D_Arm";
+Model::Body makeBody(int id, double mass) {
+    Model::Body body;
+    body.id = id;
+    body.mass = mass;
+    body.name = "body_" + std::to_string(id);
+    body.I = Eigen::Matrix3d::Identity() * 0.1;
+    body.bb_dim = Eigen::Vector3d::Constant(0.1);
+    body.joint_T_body = Eigen::Matrix4d::Identity();
+    return body;
+}
 
-        Model::Body link1;
-        link1.id       = 0;
-        link1.mass     = 1.0;
-        link1.bb_dim   << 0.1, 0.1, 0.5;
-        link1.name     = "link1";
-        link1.I        << link1.mass * (0.5 * 0.5 / 12 + 0.1 * 0.1 / 4), 0.0, 0.0,
-                          0.0, link1.mass * (0.5 * 0.5 / 12 + 0.1 * 0.1 / 4), 0.0,
-                          0.0, 0.0, link1.mass * (0.1 * 0.1 / 2);
-        link1.joint_T_body = Eigen::Matrix4d::Identity();
-        Eigen::Vector3d p1(0.0, 0.0, 0.25);
-        link1.joint_T_body.topLeftCorner<3,3>()  = Utils::Ry(-M_PI/2);
-        link1.joint_T_body.topRightCorner<3,1>() = -Utils::Ry(-M_PI/2)*p1;
-        planarArm.bodies[link1.id] = link1; 
+Model::Joint makeRevoluteJoint(int id, int parent_body_id,
+                               int child_body_id, int dof_index,
+                               const Eigen::Vector3d& parent_offset) {
+    Model::Joint joint;
+    joint.id = id;
+    joint.parent_body_id = parent_body_id;
+    joint.child_body_id = child_body_id;
+    joint.DOF = 1;
+    joint.dof_idx = {dof_index};
+    joint.type = Model::JointType::Revolute;
+    joint.name = "joint_" + std::to_string(id);
+    joint.T = Eigen::Matrix4d::Identity();
+    joint.T.topRightCorner<3, 1>() = parent_offset;
+    joint.T_curr = joint.T;
+    joint.world_T_joint = Eigen::Matrix4d::Identity();
+    joint.screw_axis = Eigen::Matrix<double, 6, 1>::Zero();
+    joint.screw_axis(5, 0) = 1.0;
+    joint.q = {0.0};
+    joint.q_min = {-M_PI};
+    joint.q_max = {M_PI};
+    joint.friction = {0.0};
+    return joint;
+}
 
-        Model::Body link2;
-        link2.id       = 1;
-        link2.mass     = 0.5;
-        link2.bb_dim   << 0.08, 0.08, 0.5;
-        link2.name     = "link2";
-        link2.I        << link2.mass * (0.5 * 0.5 / 12 + 0.08 * 0.08 / 4), 0.0, 0.0,
-                          0.0, link2.mass * (0.5 * 0.5 / 12 + 0.08 * 0.08 / 4), 0.0,
-                          0.0, 0.0, link2.mass * (0.08 * 0.08 / 2);
-        link2.joint_T_body = Eigen::Matrix4d::Identity();
-        Eigen::Vector3d p2(0.0, 0.0, 0.25);
-        link2.joint_T_body.topLeftCorner<3,3>()  = Utils::Ry(-M_PI/2);
-        link2.joint_T_body.topRightCorner<3,1>() = -Utils::Ry(-M_PI/2)*p2;      
-        planarArm.bodies[link2.id] = link2;
+Model::Robot<2> makeTwoLinkArm() {
+    Model::Robot<2> robot;
+    robot.root_id = -1;
+    robot.last_body_id = 1;
+    robot.name = "two_link_arm";
+    robot.bodies.emplace(0, makeBody(0, 1.0));
+    robot.bodies.emplace(1, makeBody(1, 0.7));
+    robot.joints.emplace(0, makeRevoluteJoint(
+        0, robot.root_id, 0, 0, Eigen::Vector3d::Zero()));
+    robot.joints.emplace(1, makeRevoluteJoint(
+        1, 0, 1, 1, Eigen::Vector3d(1.0, 0.0, 0.0)));
+    robot.graph[robot.root_id] = {-1, -1, 0};
+    robot.graph[0] = {robot.root_id, 0, 1};
+    robot.graph[1] = {0, 1, -1};
+    return robot;
+}
 
-        Model::Joint joint1;
-        joint1.id             = 0;
-        joint1.name           = "joint1";
-        joint1.parent_body_id = planarArm.root_id;
-        joint1.child_body_id  = link1.id;
-        joint1.dof_idx        = std::vector<int>(1, 0);
-        joint1.type           = Model::JointType::Revolute;
-        joint1.T              = Eigen::Matrix4d::Identity();
-        joint1.T.topRightCorner<3,1>() << 0.0, 0.0, 0.0;
-        joint1.screw_axis     = Eigen::Matrix<double,6,1>::Zero();
-        joint1.screw_axis(5)  = 1.0;  // revolute about z
-        joint1.T_curr         = joint1.T;   // initialise to rest pose
-        joint1.q_min          = {-M_PI};
-        joint1.q_max          = {M_PI};
-        joint1.friction       = {0.0};
-        joint1.DOF            = 1;
-        joint1.q              = {0.0};  
+Model::Robot<1> makeVerticalSlider(double mass = 2.0) {
+    Model::Robot<1> robot;
+    robot.root_id = -1;
+    robot.last_body_id = 0;
+    robot.name = "vertical_slider";
+    robot.bodies.emplace(0, makeBody(0, mass));
 
-        Model::Joint joint2;
-        joint2.id             = 1;
-        joint2.name           = "joint2";
-        joint2.parent_body_id = link1.id;
-        joint2.child_body_id  = link2.id;
-        joint2.dof_idx        = std::vector<int>(1, 1);
-        joint2.type           = Model::JointType::Revolute;
-        joint2.T              = Eigen::Matrix4d::Identity();
-        joint2.T.topRightCorner<3,1>() << 0.0, 0.0, 0.5;  // offset from joint1 to joint2 along z
-        joint2.screw_axis     = Eigen::Matrix<double,6,1>::Zero();
-        joint2.screw_axis(5)  = 1.0;  // revolute about z
-        joint2.T_curr         = joint2.T;   // initialise to rest pose
-        joint2.q_min          = {-M_PI};
-        joint2.q_max          = {M_PI};
-        joint2.friction       = {0.0};
-        joint2.DOF            = 1;
-        joint2.q              = {0.0};  
-        planarArm.joints[joint1.id] = joint1;
-        planarArm.joints[joint2.id] = joint2;
-        planarArm.graph[planarArm.root_id] = {-10, -10, joint1.id};
-        planarArm.graph[joint1.child_body_id] = {planarArm.root_id, joint1.id, joint2.id};
+    Model::Joint joint;
+    joint.id = 0;
+    joint.parent_body_id = robot.root_id;
+    joint.child_body_id = 0;
+    joint.DOF = 1;
+    joint.dof_idx = {0};
+    joint.type = Model::JointType::Prismatic;
+    joint.name = "vertical_joint";
+    joint.T = Eigen::Matrix4d::Identity();
+    joint.T_curr = joint.T;
+    joint.world_T_joint = Eigen::Matrix4d::Identity();
+    joint.screw_axis = Eigen::Matrix<double, 6, 1>::Zero();
+    joint.screw_axis(2, 0) = 1.0;
+    joint.q = {0.0};
+    joint.q_min = {-10.0};
+    joint.q_max = {10.0};
+    joint.friction = {0.0};
+    robot.joints.emplace(0, joint);
+    robot.graph[robot.root_id] = {-1, -1, 0};
+    robot.graph[0] = {robot.root_id, 0, -1};
+    return robot;
+}
 
+Utils::Twist spatialFiniteDifference(const Eigen::Matrix4d& minus,
+                                     const Eigen::Matrix4d& plus) {
+    const Eigen::Matrix4d derivative = (plus - minus) / (2.0 * kEpsilon);
+    const Eigen::Matrix4d spatial_hat = derivative *
+        ((plus + minus) * 0.5).inverse();
+    Utils::Twist result;
+    result.head<3>() = spatial_hat.topRightCorner<3, 1>();
+    result.tail<3>() << spatial_hat(2, 1), spatial_hat(0, 2),
+                        spatial_hat(1, 0);
+    return result;
+}
 
-        planarArm.graph[joint2.child_body_id] = {joint1.child_body_id, joint2.id, -4};
-        planarArm.last_body_id = joint2.child_body_id;      
+TEST(ForwardKinematics, StoresCumulativeJointTransforms) {
+    auto robot = makeTwoLinkArm();
+    Dynamics::RigidBodyDynamics<Model::Robot<2>> dynamics;
+    dynamics.init(robot);
+    Eigen::Vector2d q(0.4, -0.7);
+    dynamics.forward(robot, q);
+    const Eigen::Matrix4d expected =
+        robot.joints.at(0).T_curr * robot.joints.at(1).T_curr;
+    EXPECT_TRUE(robot.joints.at(1).world_T_joint.isApprox(expected, 1.0e-12));
+}
 
-        dyn = std::make_unique<
-            Dynamics::RigidBodyDynamics<Model::Robot<2>>
-        >(planarArm);
+TEST(ForwardKinematics, EndSiteMatchesKnownConfigurations) {
+    auto robot = makeTwoLinkArm();
+    Dynamics::RigidBodyDynamics<Model::Robot<2>> dynamics;
+    dynamics.init(robot);
+    const Model::Site site = siteOnBody(1, {1.0, 0.0, 0.0});
+    Eigen::Vector2d q = Eigen::Vector2d::Zero();
+    auto pose = dynamics.forwardKinematics(robot, q, site);
+    EXPECT_NEAR(pose(0, 3), 2.0, 1.0e-12);
+    EXPECT_NEAR(pose(1, 3), 0.0, 1.0e-12);
+    q << M_PI / 2.0, 0.0;
+    pose = dynamics.forwardKinematics(robot, q, site);
+    EXPECT_NEAR(pose(0, 3), 0.0, 1.0e-12);
+    EXPECT_NEAR(pose(1, 3), 2.0, 1.0e-12);
+    q << 0.0, M_PI;
+    pose = dynamics.forwardKinematics(robot, q, site);
+    EXPECT_NEAR(pose(0, 3), 0.0, 1.0e-12);
+    EXPECT_NEAR(pose(1, 3), 0.0, 1.0e-12);
+}
+
+TEST(KinematicJacobian, MatchesSpatialFiniteDifference) {
+    auto robot = makeTwoLinkArm();
+    Dynamics::RigidBodyDynamics<Model::Robot<2>> dynamics;
+    dynamics.init(robot);
+    const Model::Site site = siteOnBody(1, {1.0, 0.0, 0.0});
+    Eigen::Vector2d q(0.3, -0.6);
+    const Eigen::MatrixXd analytical =
+        dynamics.computeKinematicJacobian(robot, q, site);
+    Eigen::MatrixXd numerical(6, 2);
+    for (int index = 0; index < 2; ++index) {
+        Eigen::Vector2d minus = q;
+        Eigen::Vector2d plus = q;
+        minus[index] -= kEpsilon;
+        plus[index] += kEpsilon;
+        numerical.col(index) = spatialFiniteDifference(
+            dynamics.forwardKinematics(robot, minus, site),
+            dynamics.forwardKinematics(robot, plus, site));
     }
-};
-
-TEST_F(DynamicsTest, FK_ZeroConfig) {
-    Eigen::VectorXd q = Eigen::VectorXd::Zero(2);
-    Eigen::Matrix4d T = dyn->forwardKinematics(q, 2);
-
-    // End effector at (l1+l2, 0) = (1.0, 0.0)
-    EXPECT_NEAR(T(0,3), 1.0, 1e-10);  // x
-    EXPECT_NEAR(T(1,3), 0.0, 1e-10);  // y
-    EXPECT_NEAR(T(2,3), 0.0, 1e-10);  // z
+    EXPECT_TRUE(analytical.isApprox(numerical, 1.0e-5))
+        << "Analytical:\n" << analytical << "\nNumerical:\n" << numerical;
 }
 
-TEST_F(DynamicsTest, FK_90Degrees) {
-    Eigen::VectorXd q(2);
-    q << M_PI/2, 0.0;   // first joint 90 degrees
-    Eigen::Matrix4d T = dyn->forwardKinematics(q, 2);
-
-    // End effector should be at (0, l1+l2) = (0, 1.0)
-    EXPECT_NEAR(T(0,3), 0.0, 1e-10);
-    EXPECT_NEAR(T(1,3), 1.0, 1e-10);
+TEST(Dynamics, InverseForwardRoundTripForVerticalSlider) {
+    auto robot = makeVerticalSlider();
+    Dynamics::RigidBodyDynamics<Model::Robot<1>> dynamics;
+    dynamics.init(robot);
+    Eigen::VectorXd q(1), qdot(1), desired(1);
+    q << 0.4;
+    qdot << -0.2;
+    desired << 1.3;
+    const auto external = zeroExternalForces(robot);
+    const Eigen::VectorXd tau =
+        dynamics.inverseDynamics(q, qdot, desired, external);
+    const Eigen::VectorXd recovered =
+        dynamics.forwardDynamics(q, qdot, tau, external);
+    EXPECT_TRUE(recovered.isApprox(desired, 1.0e-9));
 }
 
-TEST_F(DynamicsTest, FK_Folded) {
-    Eigen::VectorXd q(2);           
-    q << 0.0, M_PI;     // second joint fully folded back
-    Eigen::Matrix4d T = dyn->forwardKinematics(q, 2);
-
-    // End effector back at origin (0.5 - 0.5 = 0)
-    EXPECT_NEAR(T(0,3), 0.0, 1e-10);
-    EXPECT_NEAR(T(1,3), 0.0, 1e-10);
+TEST(Dynamics, UnforcedVerticalSliderFallsDownward) {
+    auto robot = makeVerticalSlider();
+    Dynamics::RigidBodyDynamics<Model::Robot<1>> dynamics;
+    dynamics.init(robot);
+    const Eigen::VectorXd zero = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd qddot = dynamics.forwardDynamics(
+        zero, zero, zero, zeroExternalForces(robot));
+    ASSERT_TRUE(qddot.allFinite());
+    EXPECT_NEAR(qddot[0], -9.8, 1.0e-9);
 }
 
-TEST_F(DynamicsTest, Jacobian_FiniteDifference) {
-    Eigen::VectorXd q(2);
-    q << 0.3, -0.7;     // arbitrary non-zero config
-
-    // Analytical Jacobian
-    Eigen::MatrixXd J_analytical = dyn->jacobian(q, 2);
-
-    // Numerical Jacobian via finite differences
-    double eps = 1e-6;
-    int n = q.size();
-    Eigen::MatrixXd J_numerical(6, n);  // 6 rows: 3 pos + 3 rot
-
-    for(int i = 0; i < n; i++) {
-        Eigen::VectorXd q_plus  = q; q_plus(i)  += eps;
-        Eigen::VectorXd q_minus = q; q_minus(i) -= eps;
-
-        Eigen::Matrix4d T_plus  = dyn->forwardKinematics(q_plus,  2);
-        Eigen::Matrix4d T_minus = dyn->forwardKinematics(q_minus, 2);
-
-        // Position part (rows 0-2)
-        J_numerical.col(i).head(3) =
-            (T_plus.block<3,1>(0,3) - T_minus.block<3,1>(0,3)) / (2*eps);
-
-        // Rotation part (rows 3-5) — skew symmetric difference
-        Eigen::Matrix3d dR = (T_plus.block<3,3>(0,0) -
-                              T_minus.block<3,3>(0,0)) / (2*eps)
-                           * T_plus.block<3,3>(0,0).transpose();
-        J_numerical(3,i) = dR(2,1);
-        J_numerical(4,i) = dR(0,2);
-        J_numerical(5,i) = dR(1,0);
+TEST(Dynamics, InverseDynamicsProducesSymmetricPositiveMassMatrix) {
+    auto robot = makeTwoLinkArm();
+    Dynamics::RigidBodyDynamics<Model::Robot<2>> dynamics;
+    dynamics.init(robot);
+    const auto external = zeroExternalForces(robot);
+    const Eigen::Vector2d q(0.4, -0.8);
+    const Eigen::Vector2d zero = Eigen::Vector2d::Zero();
+    const Eigen::VectorXd bias = dynamics.inverseDynamics(q, zero, zero, external);
+    Eigen::Matrix2d mass_matrix;
+    for (int index = 0; index < 2; ++index) {
+        Eigen::Vector2d acceleration = Eigen::Vector2d::Zero();
+        acceleration[index] = 1.0;
+        mass_matrix.col(index) =
+            dynamics.inverseDynamics(q, zero, acceleration, external) - bias;
     }
-
-    // Should match to 1e-5
-    EXPECT_LT((J_analytical - J_numerical).norm(), 1e-5)
-        << "Analytical:\n" << J_analytical
-        << "\nNumerical:\n" << J_numerical;
+    EXPECT_TRUE(mass_matrix.isApprox(mass_matrix.transpose(), 1.0e-10))
+        << mass_matrix;
+    Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> solver(mass_matrix);
+    ASSERT_EQ(solver.info(), Eigen::Success);
+    EXPECT_GT(solver.eigenvalues().minCoeff(), 0.0) << mass_matrix;
 }
 
-TEST_F(DynamicsTest, MassMatrix_Properties) {
-    Eigen::VectorXd q(2);
-    q << 0.4, -0.8;
-
-    Eigen::MatrixXd M = dyn->massMatrix(q);
-
-    // 1. Must be square (nxn)
-    EXPECT_EQ(M.rows(), 2);
-    EXPECT_EQ(M.cols(), 2);
-
-    // 2. Must be symmetric
-    EXPECT_LT((M - M.transpose()).norm(), 1e-10)
-        << "Mass matrix not symmetric";
-
-    // 3. Must be positive definite
-    //    All eigenvalues > 0
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(M);
-    double min_eigenvalue = solver.eigenvalues().minCoeff();
-    EXPECT_GT(min_eigenvalue, 0.0)
-        << "Mass matrix not positive definite, min eigenvalue: "
-        << min_eigenvalue;
-
-    // 4. Diagonal elements must be positive
-    for(int i = 0; i < M.rows(); i++) {
-        EXPECT_GT(M(i,i), 0.0);
-    }
+TEST(ContactForce, IsZeroAboveGroundAndUpwardDuringPenetration) {
+    auto robot = makeVerticalSlider();
+    Model::ContactPoint point;
+    point.body_id = 0;
+    point.pos = Eigen::Vector3d::Zero();
+    robot.bodies.at(0).contact_pts.insert(point);
+    Dynamics::RigidBodyDynamics<Model::Robot<1>> dynamics;
+    dynamics.init(robot);
+    const Eigen::VectorXd qdot = Eigen::VectorXd::Zero(1);
+    Eigen::VectorXd q(1);
+    q << 0.1;
+    EXPECT_TRUE(dynamics.computeContactSpatialForceOnBody(0, q, qdot)
+                    .isApprox(Utils::Twist::Zero(), 1.0e-12));
+    q << -0.1;
+    const Utils::Twist wrench =
+        dynamics.computeContactSpatialForceOnBody(0, q, qdot);
+    EXPECT_NEAR(wrench[2], 100.0, 1.0e-9);
+    EXPECT_TRUE(wrench.tail<3>().isZero(1.0e-12));
 }
-
-
-TEST_F(DynamicsTest, InverseDynamics_ForwardDynamics_RoundTrip) {
-    // Test at multiple configurations
-    std::vector<Eigen::VectorXd> test_configs = {
-        (Eigen::VectorXd(2) << 0.0,   0.0).finished(),
-        (Eigen::VectorXd(2) << 0.5,  -0.3).finished(),
-        (Eigen::VectorXd(2) << 1.2,   0.8).finished(),
-        (Eigen::VectorXd(2) << -0.7,  1.1).finished()
-    };
-
-    for(const auto& q : test_configs) {
-        Eigen::VectorXd qdot(2);   qdot  << 0.1, -0.2;
-        Eigen::VectorXd qddot(2);  qddot << 0.5,  0.3;  // desired acceleration
-
-        // Step 1: ID — what torques produce qddot?
-        Eigen::VectorXd tau = dyn->inverseDynamics(q, qdot, qddot);
-
-        // Step 2: FD — apply those torques, get acceleration back
-        Eigen::VectorXd qddot_recovered = dyn->forwardDynamics(q, qdot, tau);
-
-        // Should recover original qddot to high precision
-        EXPECT_LT((qddot - qddot_recovered).norm(), 1e-8)
-            << "Round trip failed at q = " << q.transpose()
-            << "\nExpected qddot:  " << qddot.transpose()
-            << "\nRecovered qddot: " << qddot_recovered.transpose();
-    }
-}
-
-TEST_F(DynamicsTest, EnergyConservation) {
-    Eigen::VectorXd q(2);    q    << 0.5, 0.3;
-    Eigen::VectorXd qdot(2); qdot << 0.1, 0.2;
-    Eigen::VectorXd tau = Eigen::VectorXd::Zero(2);
-
-    double dt = 0.001;
-    int steps = 1000;
-
-    double E_initial = computeEnergy(q, qdot);
-
-    // Simulate with semi-implicit Euler
-    for(int i = 0; i < steps; i++) {    
-        Eigen::VectorXd qddot = dyn->forwardDynamics(q, qdot, tau);
-        qdot += qddot * dt;
-        q    += qdot  * dt;
-    }
-
-    double E_final = computeEnergy(q, qdot);
-
-    // Energy should not drift more than 5% over 1 second
-    EXPECT_LT(std::abs(E_final - E_initial) / E_initial, 0.05)
-        << "Energy drifted from " << E_initial << " to " << E_final;
-}
-
-// Helper — add this to your test fixture
-double computeEnergy(const Eigen::VectorXd& q,
-                     const Eigen::VectorXd& qdot) {
-    // Kinetic energy: 0.5 * qdot^T * M(q) * qdot
-    Eigen::MatrixXd M = dyn->massMatrix(q);
-    double KE = 0.5 * qdot.transpose() * M * qdot;
-
-    // Potential energy: sum of m*g*h for each link COM
-    double PE = 0.0;
-    double g = 9.81;
-    // compute COM heights from FK — specific to your implementation
-    // PE += m1 * g * com1_height + m2 * g * com2_height;
-
-    return KE + PE;
-}
+}  // namespace

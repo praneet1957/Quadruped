@@ -18,11 +18,7 @@ target_link_libraries(rbdl INTERFACE model utilities)
 enable_testing()
 
 add_executable(test_dynamics tests/test_dynamics.cpp)
-target_link_libraries(test_dynamics
-    rbdl
-    GTest::GTest
-    GTest::Main
-)
+target_link_libraries(test_dynamics PRIVATE rbdl GTest::gtest_main)
 
-add_test(NAME DynamicsTests COMMAND test_dynamics)
-
+include(GoogleTest)
+gtest_discover_tests(test_dynamics)
