@@ -65,7 +65,9 @@ namespace Dynamics{
                 const Eigen::VectorXd& qpos);
 
             Utils::Twist computeContactSpatialForceOnBody(
-                const int body_id
+                const int body_id,
+                const Eigen::VectorXd& q,
+                const Eigen::VectorXd& qdot
             );
 
         private:

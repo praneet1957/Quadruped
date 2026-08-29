@@ -20,17 +20,25 @@ namespace Model{
 
     template<typename RobotType>
     void computeSpatialMatrix(const RobotType &robot, const int body_id, Eigen::Matrix<double,6,6>& I_spatial){
-        Body body               = robot.bodies.at(body_id);
-        Eigen::Vector3d r       = body.joint_T_body.topRightCorner<3,1>();
-        Eigen::Matrix3d R       = body.joint_T_body.topLeftCorner<3,3>();
-        Eigen::Matrix3d cx      = Utils::skew(r);
-        Eigen::Matrix3d I_frame = R * body.I * R.transpose() + body.mass*(cx*cx.transpose());
+        const Body& body = robot.bodies.at(body_id);
 
-        // compute I_spatial for twist wrench formulation
+        // joint_T_body maps the body COM frame into the joint frame.
+        const Eigen::Vector3d c =
+            body.joint_T_body.topRightCorner<3,1>();
+        const Eigen::Matrix3d R =
+            body.joint_T_body.topLeftCorner<3,3>();
+        const Eigen::Matrix3d c_cross = Utils::skew(c);
+        const Eigen::Matrix3d I_com = R * body.I * R.transpose();
+        const Eigen::Matrix3d I_joint =
+            I_com + body.mass * c_cross * c_cross.transpose();
+
+        // Spatial vectors use [v; omega]. The linear velocity is measured
+        // at the joint origin and c is the joint-to-COM displacement.
         I_spatial = Eigen::Matrix<double,6,6>::Zero();
-        I_spatial.topLeftCorner<3,3>()      = I_frame;
-        I_spatial.topRightCorner<3,3>()     = body.mass*cx;
-        I_spatial.bottomLeftCorner<3,3>()   = body.mass*cx.transpose();
-        I_spatial.bottomRightCorner<3,3>()  = body.mass*Eigen::Matrix3d::Identity();
+        I_spatial.topLeftCorner<3,3>() =
+            body.mass * Eigen::Matrix3d::Identity();
+        I_spatial.topRightCorner<3,3>() = -body.mass * c_cross;
+        I_spatial.bottomLeftCorner<3,3>() = body.mass * c_cross;
+        I_spatial.bottomRightCorner<3,3>() = I_joint;
     }
 }
