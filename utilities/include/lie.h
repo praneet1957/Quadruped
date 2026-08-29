@@ -77,14 +77,27 @@ inline Twist vee(const se3& Xi) {
     return xi;
 }
 
+// Lie-algebra adjoint (spatial motion cross-product operator).
+// For twists ordered as V = [v; w], ad(V) * U is the Lie bracket [V, U].
+inline Adjoint ad(const Twist& V) {
+    const Eigen::Vector3d v = V.head<3>();
+    const Eigen::Vector3d w = V.tail<3>();
+
+    Adjoint result = Adjoint::Zero();
+    result.topLeftCorner<3,3>()     = skew(w);
+    result.topRightCorner<3,3>()    = skew(v);
+    result.bottomRightCorner<3,3>() = skew(w);
+    return result;
+}
+
 
 inline Adjoint Adj(const SE3& T){
     Eigen::Matrix3d R        = T.topLeftCorner<3,3>();
     Eigen::Vector3d p        = T.topRightCorner<3,1>();
-    Adjoint adj       = Adjoint::Identity();
-    adj.topRightCorner<3,3>()     = R;                   // linear-linear
-    adj.topLeftCorner<3,3>()     = skew(p) * R;  // linear-angular coupling
-    adj.bottomLeftCorner<3,3>() = R;                   // angular-angular
+    Adjoint adj       = Adjoint::Zero();
+    adj.topLeftCorner<3,3>()     = R;                   // linear-linear
+    adj.topRightCorner<3,3>()    = skew(p) * R;  // linear-angular coupling
+    adj.bottomRightCorner<3,3>() = R;                   // angular-angular
     return adj;
 }
 

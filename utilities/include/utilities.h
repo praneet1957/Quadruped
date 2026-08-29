@@ -14,7 +14,7 @@
 
 namespace Utils{
 
-    Eigen::Matrix3d Rx(const double& angle){
+    inline Eigen::Matrix3d Rx(const double& angle){
         Eigen::Matrix3d Rx;
         Rx << 1,          0,           0,
             0,  cos(angle),  -sin(angle),
@@ -23,7 +23,7 @@ namespace Utils{
     }
 
 
-    Eigen::Matrix3d Ry(const double& angle){
+    inline Eigen::Matrix3d Ry(const double& angle){
         Eigen::Matrix3d Ry;
         Ry <<  cos(angle),  0,  sin(angle),
                         0,  1,           0,
@@ -32,7 +32,7 @@ namespace Utils{
     }
 
 
-    Eigen::Matrix3d Rz(const double& angle){
+    inline Eigen::Matrix3d Rz(const double& angle){
         Eigen::Matrix3d Rz;
         Rz <<  cos(angle),  -sin(angle),  0,
                sin(angle),   cos(angle),  0,
