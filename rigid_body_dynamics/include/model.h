@@ -1,6 +1,9 @@
 #ifndef MODEL
 #define MODEL
 #include "utilities.h"
+#include <algorithm>
+#include <cassert>
+#include <unordered_map>
 
 
 // The axis frames are such that the revolute is assumed to be around z,
@@ -37,12 +40,20 @@ namespace Model{
         }
     };
 
+    // Coordinates:
+    //   q (size robot.nq) : configuration,  joint slice q[q_idx .. q_idx+NQ)
+    //   v (size robot.dof): velocity,       joint slice v[dof_idx]   (qdot, qddot, tau use v layout)
+    // A Free joint stores q = [x y z qw qx qy qz] (NQ = 7) and its velocity is the
+    // body twist [w; v] of the child frame (DOF = 6, S = I). For every other joint NQ = DOF.
+    // Model::finalize(robot) assigns NQ and q_idx; call it after building a robot.
     struct Joint {
         int id;
         int parent_body_id;
         int child_body_id;
-        int DOF;
-        std::vector<int> dof_idx;
+        int DOF;                                    // number of velocities
+        std::vector<int> dof_idx;                   // indices into v
+        int NQ    = 0;                              // number of configuration entries (set by finalize)
+        int q_idx = -1;                             // start index into q    (set by finalize)
         JointType type;
 
         std::string name;
@@ -54,12 +65,25 @@ namespace Model{
 
         std::vector<double> friction;               // F, T depending on the joint
         std::vector<double> q_min, q_max;           // range of q, need not be set 
-        std::vector<double> q;
+        std::vector<double> q;                      // this joint's slice of q (size NQ)
 
         void update(const Eigen::VectorXd& q_val){
+            assert(q_idx >= 0 && "call Model::finalize(robot) after building the robot");
+            q.assign(q_val.data() + q_idx, q_val.data() + q_idx + NQ);
+
+            if (type == JointType::Free) {
+                // q = [x y z qw qx qy qz]; velocity is the child's body twist, so S = I
+                const Eigen::Quaterniond quat(q[3], q[4], q[5], q[6]);
+                Eigen::Matrix4d X = Eigen::Matrix4d::Identity();
+                X.topLeftCorner<3,3>()  = quat.normalized().toRotationMatrix();
+                X.topRightCorner<3,1>() = Eigen::Vector3d(q[0], q[1], q[2]);
+                T_curr = T * X;
+                S      = Eigen::MatrixXd::Identity(6, 6);
+                return;
+            }
+
             T_curr = T;
             for(int i = 0; i < DOF; i++){
-                q[i] = q_val[dof_idx[i]];
                 T_curr =  T_curr * Utils::expMap(screw_axis.col(i), q[i]);
             }
 
@@ -103,8 +127,9 @@ namespace Model{
     struct Robot {
         int root_id;
         int last_body_id;
-        constexpr static int dof = DOF;
-        std::string name;    
+        constexpr static int dof = DOF;             // size of v (velocities, torques)
+        int nq = DOF;                               // size of q (set by finalize)
+        std::string name;
 
         std::unordered_map<int, Body> bodies;  // the map between body id's and their struct
         std::unordered_map<int, Joint> joints; // the map between joint id's and their struct
@@ -117,6 +142,15 @@ namespace Model{
 
     template<typename RobotType>
     void computeSpatialMatrix(const RobotType &robot, const int body_id, Eigen::Matrix<double,6,6>& I_spatial);
+
+    // Assign every joint's slice of q (NQ, q_idx) and robot.nq. Idempotent.
+    template<typename RobotType>
+    void finalize(RobotType& robot);
+
+    // q_next = q (+) v*dt : Free joints move on SE(3), the rest are q += v*dt.
+    template<typename RobotType>
+    Eigen::VectorXd integrate(const RobotType& robot, const Eigen::VectorXd& q,
+                              const Eigen::VectorXd& v, double dt);
 
 }
 

@@ -13,6 +13,7 @@ RigidBodyDynamics<RobotType>::~RigidBodyDynamics() = default;
 template<typename RobotType>
 void RigidBodyDynamics<RobotType>::init(RobotType& bot){
                 robot   = bot;
+                Model::finalize(robot);   // q layout (idempotent; builders should call it too)
                 gravity = -9.8;
 }
 

@@ -71,6 +71,7 @@ Model::Robot<2> makeTwoLinkArm() {
     robot.graph[robot.root_id] = {-1, -1, 0};
     robot.graph[0] = {robot.root_id, 0, 1};
     robot.graph[1] = {0, 1, -1};
+    Model::finalize(robot);
     return robot;
 }
 
@@ -101,6 +102,7 @@ Model::Robot<1> makeVerticalSlider(double mass = 2.0) {
     robot.joints.emplace(0, joint);
     robot.graph[robot.root_id] = {-1, -1, 0};
     robot.graph[0] = {robot.root_id, 0, -1};
+    Model::finalize(robot);
     return robot;
 }
 
