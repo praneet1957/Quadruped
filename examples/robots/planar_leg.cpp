@@ -5,26 +5,29 @@ std::atomic<bool> flg_paused = false;
 std::atomic<bool> flg_finished = false;
 Utils::SimState sim_state;
 Utils::SimConfig sim_config;
+Utils::SimLog sim_log;          // q history, guarded by m_state; saved on exit
 std::thread th_env;
 std::thread th_controller;
 Eigen::VectorXd control_input;
-constexpr static int DOF = 8;  // 6 free + 1 hip + 1 ankle
+constexpr static int DOF = 8;  // velocities: 6 base twist + knee + ankle
+constexpr static int NQ  = 9;  // config:     base [x y z qw qx qy qz] + knee + ankle
 Model::Robot<DOF> robot_leg;
 std::mutex m_control;
 std::mutex m_state;
 Dynamics::RigidBodyDynamics<Model::Robot<DOF>> rbdl;
 Utils::RK4Integrator integrator;
-double MIN_TORQUE = -100.0;
-double MAX_TORQUE =  100.0;
+double MIN_TORQUE = -1.0;
+double MAX_TORQUE =  1.0;
 
 
 // Init poses of the Arm
-double q_init_arr[DOF] = {0.0, 0.0, 1.1, 0.0, 0.0, 0.0, 0.0, 0.0};
-Eigen::VectorXd q_init = Eigen::Map<Eigen::VectorXd>(q_init_arr, DOF);
+//                      x    y    z    qw   qx   qy   qz   knee ankle
+double q_init_arr[NQ] = {0.0, 0.0, 1.1, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+Eigen::VectorXd q_init = Eigen::Map<Eigen::VectorXd>(q_init_arr, NQ);
 
 // desired joint configuration (initialized later to match robot DOF)
-double q_des_arr[DOF] = {0.0, 0.0, 1.1, 0.0, 0.0, 0.0, 0.4, 0.0};
-Eigen::VectorXd q_des = Eigen::Map<Eigen::VectorXd>(q_des_arr, DOF);
+double q_des_arr[NQ]  = {0.0, 0.0, 1.1, 1.0, 0.0, 0.0, 0.0, 0.4, 0.0};
+Eigen::VectorXd q_des = Eigen::Map<Eigen::VectorXd>(q_des_arr, NQ);
 
 void signal_handler(int signal){
     flg_run = false;
@@ -68,10 +71,15 @@ void run() {
                                 computeExternalTorques(robot_leg, q, qdot);
                             return rbdl.forwardDynamics(q, qdot, tau, F_ext);
                     },
-                    sim_config.dt);
+                    sim_config.dt,
+                    // q (9) and qdot (8) differ: the base moves on SE(3)
+                    [&](const Eigen::VectorXd& q, const Eigen::VectorXd& v, double dt){
+                        return Model::integrate(robot_leg, q, v, dt);
+                    });
                 sim_state.t    += sim_config.dt;
                 sim_state.step += 1;
                 sim_state.tau   = tau;
+                sim_log.record(sim_state.t, sim_state.q);
                 if (sim_state.t >= sim_config.sim_time) {
                     sim_state.t = sim_config.sim_time;
                     flg_finished = true;
@@ -132,7 +140,7 @@ void runController(){
 void runVisualizer(){
     try {
         Visualizer::Visualizer visualizer;
-        if (!visualizer.init()) {
+        if (!visualizer.init("Quadruped - Planar Leg")) {
             std::cerr << "Failed to initialize the graphical visualizer\n";
             flg_run = false;
             return;
@@ -145,10 +153,10 @@ void runVisualizer(){
                 state = sim_state;
             }
 
-            Visualizer::Frame frame =
-                Visualizer::Detail::makeFrame(state, robot_leg);
-            frame.simulation_finished = flg_finished;
-            const Visualizer::Commands commands = visualizer.render(frame);
+            Visualizer::Scene scene =
+                Visualizer::makeScene(state, robot_leg, rbdl.contact.ground_height);
+            scene.finished = flg_finished;
+            const Visualizer::Commands commands = visualizer.draw(scene);
             flg_paused = commands.paused || flg_finished;
 
             if (commands.reset_requested) {
@@ -161,6 +169,8 @@ void runVisualizer(){
                     sim_state.t = 0.0;
                     sim_state.step = 0;
                     flg_finished = false;
+                    sim_log.clear();                       // plot only the latest run
+                    sim_log.record(sim_state.t, sim_state.q);
                 }
                 {
                     std::lock_guard<std::mutex> lock(m_control);
@@ -170,6 +180,17 @@ void runVisualizer(){
         }
 
         flg_run = false;
+
+        // On exit: dump every q to CSV and a PNG plot (window must still be open)
+        Utils::SimLog log;
+        {
+            std::lock_guard<std::mutex> lock(m_state);
+            log = sim_log;
+        }
+        if (log.writeCsv("q_history.csv"))
+            std::cout << "Saved q history to q_history.csv" << std::endl;
+        if (visualizer.savePlot(log, "q_history.png"))
+            std::cout << "Saved q plot to q_history.png" << std::endl;
     }
     catch (const std::exception& e) {
         std::cout << "Caught Exception: " << e.what() << std::endl;
@@ -197,7 +218,7 @@ Eigen::VectorXd computeControl(const RobotType& robot, const Eigen::VectorXd& q,
     Eigen::MatrixXd F_ext = Eigen::MatrixXd::Zero(6,robot.bodies.size()+1);
 
     Eigen::VectorXd tau_grav  = rbdl.inverseDynamics(q, zeros, zeros, F_ext); 
-    tau_grav.segment(0, 1).setZero(); // ignore free joint torques
+    tau_grav.segment(0, 6).setZero(); // base is unactuated: no wrench on it
 
     for (const auto& [id, joint] : robot.joints) {
         // free joint is unactuated — skip
@@ -205,18 +226,19 @@ Eigen::VectorXd computeControl(const RobotType& robot, const Eigen::VectorXd& q,
         if (joint.type == Model::JointType::Fixed) continue;
 
         const double Kp =  10.0;
-        const double Kd =  2.0;
+        const double Kd =  0.007;
 
         for (int i = 0; i < joint.DOF; i++) {
-            int idx = joint.dof_idx[i];
+            const int qi = joint.q_idx + i;     // index into q
+            const int vi = joint.dof_idx[i];    // index into qdot / tau
 
-            double e   = q_des[idx]  - q[idx];
-            double de  = 0.0         - qdot[idx];
+            double e   = q_des[qi]  - q[qi];
+            double de  = 0.0        - qdot[vi];
             double cmd = Kp*e + Kd*de;
 
             // clamp to torque limit
             cmd = std::clamp(cmd, MIN_TORQUE, MAX_TORQUE);
-            tau_pd[idx] = cmd;
+            tau_pd[vi] = cmd;
         }
     }
     tau_pd.segment(0, 6).setZero(); // ignore free joint torques
@@ -229,22 +251,25 @@ Eigen::VectorXd computeControl(const RobotType& robot, const Eigen::VectorXd& q,
 
 void initSim(Model::Robot<DOF>& robot){
     // initialize simulator state sized to robot DOF
-    sim_state.init(robot.dof);
+    sim_state.init(robot.nq, robot.dof);   // q has nq entries, qdot/tau have dof
     sim_config.dt     =  0.002;
     sim_config.sim_time = 10.0;
     // sensible default controller timestep (seconds)
     sim_config.control_dt = 0.01;
 
     // initialize world state and desired configuration
-    sim_state.q     = Eigen::VectorXd::Zero(robot.dof);
-    sim_state.qdot  = Eigen::VectorXd::Zero(robot.dof);
-    if (q_init.size() == robot.dof) {
-        sim_state.q = q_init;
-    }
+    if (q_init.size() != robot.nq)
+        throw std::runtime_error("q_init must have robot.nq entries");
+    sim_state.q = q_init;
     q_des = sim_state.q;
 
     // initialize control input to zero with proper size
     control_input = Eigen::VectorXd::Zero(robot.dof);
+
+    // q history for the plot / CSV written on exit
+    sim_log.names = Visualizer::coordinateNames(robot);
+    sim_log.clear();
+    sim_log.record(sim_state.t, sim_state.q);
 
     // set RBDL to the initial pose
     rbdl.forward(robot, q_init);

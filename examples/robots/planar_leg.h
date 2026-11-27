@@ -148,12 +148,10 @@ Model::Robot<DOF> buildPlanarLeg() {
         std::numeric_limits<double>::infinity()
     };
 
-    hip.q   = std::vector<double>(6,0.0);
-    // Twists are [w; v]. Keep q = [x, y, z, rx, ry, rz]:
-    // columns 0-2 translate (rows 3-5), columns 3-5 rotate (rows 0-2).
-    hip.screw_axis = Eigen::MatrixXd::Zero(6,6);
-    hip.screw_axis.block<3,3>(3,0).setIdentity();
-    hip.screw_axis.block<3,3>(0,3).setIdentity();
+    // Quaternion base: q = [x y z qw qx qy qz], velocity = body twist [w; v]
+    // of the thigh frame, so the motion subspace is the identity.
+    hip.q          = std::vector<double>(7, 0.0);
+    hip.screw_axis = Eigen::MatrixXd::Identity(6, 6);
 
     planar_leg.joints[hip.id]            = hip;
     planar_leg.graph[planar_leg.root_id] = {-10,-10, hip.id};
@@ -209,6 +207,8 @@ Model::Robot<DOF> buildPlanarLeg() {
     planar_leg.graph[knee.child_body_id] = {upper_leg.id, knee.id, ankle.id};
     planar_leg.last_body_id = foot.id;
 
+    // q layout: [hip x y z qw qx qy qz | knee | ankle]  (nq = 9, nv = 8)
+    Model::finalize(planar_leg);
 
     return planar_leg;
 }
