@@ -57,15 +57,11 @@ inline SE3 expMap(const Twist& xi, double theta) { // check this function once
     return T;
 }
 
-inline se3 hat(const Eigen::MatrixXd& xi) {
-    se3 X = se3::Identity();
-    for(int i = 0; i < xi.cols(); ++i) {
-        Twist twist = xi.col(i);
-        se3 Xi = se3::Identity();
-        Xi.topLeftCorner<3,3>()  = skew(twist.head<3>());   // ω×
-        Xi.topRightCorner<3,1>() = twist.tail<3>();          // v
-        X = X * Xi;
-    }
+// twist [w; v] → se(3):  [[w×, v], [0, 0]]
+inline se3 hat(const Twist& xi) {
+    se3 X = se3::Zero();
+    X.topLeftCorner<3,3>()  = skew(xi.head<3>());   // ω×
+    X.topRightCorner<3,1>() = xi.tail<3>();         // v
     return X;
 }
 
