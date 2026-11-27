@@ -1,401 +1,289 @@
-#include "visualizer.h"
+#include "scene.h"   // not visualizer.h: raylib's `struct Model` clashes with namespace Model
 
-#include "imgui.h"
-#include "imgui_impl_glfw.h"
-#include "imgui_impl_opengl3.h"
-#include <GLFW/glfw3.h>
+#include "raylib.h"
+#include "rlgl.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
-#include <unordered_map>
-#include <utility>
-#include <vector>
 
 namespace Visualizer {
-
-struct Visualizer::Impl {
-    struct JointHistory {
-        std::vector<float> time;
-        std::vector<float> position;
-        std::vector<float> velocity;
-    };
-
-    GLFWwindow* window = nullptr;
-    bool glfw_initialized = false;
-    bool imgui_initialized = false;
-    bool paused = false;
-    int last_recorded_step = -1;
-    std::unordered_map<std::string, JointHistory> histories;
-};
-
 namespace {
 
-void glfwErrorCallback(int error, const char* description) {
-    std::fprintf(stderr, "GLFW error %d: %s\n", error, description);
+// Our world is z-up, raylib is y-up.  World (x, y, z)  ->  raylib (x, z, -y).
+Vector3 toRay(const Eigen::Vector3d& p) {
+    return {float(p.x()), float(p.z()), float(-p.y())};
 }
 
-ImVec2 project(const PlanarPoint& point, const ImVec2& origin,
-               const ImVec2& size, double min_x, double max_x,
-               double min_z, double max_z) {
-    const float x = static_cast<float>((point.x - min_x) / (max_x - min_x));
-    const float z = static_cast<float>((point.z - min_z) / (max_z - min_z));
-    return {origin.x + x * size.x, origin.y + (1.0F - z) * size.y};
+// Column-major 4x4 for rlMultMatrixf:  C * world_T_box, with C the axis swap above.
+void pushPose(const Eigen::Matrix4d& world_T_box) {
+    Eigen::Matrix4d C = Eigen::Matrix4d::Zero();
+    C(0,0) = 1;  C(1,2) = 1;  C(2,1) = -1;  C(3,3) = 1;
+    const Eigen::Matrix4f M = (C * world_T_box).cast<float>();   // Eigen is column-major
+    rlPushMatrix();
+    rlMultMatrixf(M.data());
 }
 
-void drawPlanarLeg(const Frame& frame) {
-    ImGui::SetNextWindowSize(ImVec2(950.0F, 820.0F), ImGuiCond_FirstUseEver);
-    ImGui::Begin("Planar leg");
-    ImGui::TextUnformatted(
-        frame.fixed_base_pose ? "Fixed initial-base world view (x-z)"
-                              : "World view with edge tracking (x-z)");
-    const ImVec2 origin = ImGui::GetCursorScreenPos();
-    ImVec2 size = ImGui::GetContentRegionAvail();
-    size.x = std::max(size.x, 100.0F);
-    size.y = std::max(size.y, 100.0F);
+const Color kBodyColors[] = {
+    {70, 130, 180, 200}, {60, 179, 113, 200}, {218, 165, 32, 200}, {199, 21, 133, 200}};
+const Color kPlotColor = {30, 144, 255, 255};
+const char* kSignalNames[] = {"q [rad]", "qdot [rad/s]", "tau [Nm]"};
 
-    ImDrawList* draw_list = ImGui::GetWindowDrawList();
-    draw_list->AddRectFilled(origin, {origin.x + size.x, origin.y + size.y},
-                             IM_COL32(24, 28, 36, 255));
+// One time series in a box: title, auto-scaled y range, time range, zero line.
+// Shared by the live plots and the PNG saved on exit.
+void plotSeries(Rectangle box, const std::vector<double>& t,
+                const std::vector<double>& v, const char* title) {
+    DrawRectangleRec(box, {255, 255, 255, 230});
+    DrawRectangleLinesEx(box, 1.0f, LIGHTGRAY);
+    DrawText(title, int(box.x) + 8, int(box.y) + 4, 16, BLACK);
+    if (t.size() < 2) return;
 
-    // Keep the initial camera fixed so motion is apparent, then pan only when
-    // the base enters the outer one-metre margin. This prevents a free-falling
-    // robot from leaving the viewport without pinning it to the screen centre.
-    constexpr double base_min_x = -3.0;
-    constexpr double base_max_x =  3.0;
-    constexpr double base_min_z = -4.0;
-    constexpr double base_max_z =  2.5;
-    constexpr double margin = 1.0;
+    double lo = *std::min_element(v.begin(), v.end());
+    double hi = *std::max_element(v.begin(), v.end());
+    if (hi - lo < 1e-6) { lo -= 0.5; hi += 0.5; }   // flat signal: give it some room
+    const double t0 = t.front(), t1 = std::max(t.back(), t.front() + 1e-9);
 
-    const double base_x =
-        frame.joints.empty() ? 0.0 : frame.joints.front().x;
-    const double shift_x =
-        base_x < base_min_x + margin
-            ? base_x - (base_min_x + margin)
-            : (base_x > base_max_x - margin
-                ? base_x - (base_max_x - margin) : 0.0);
-    const double shift_z =
-        frame.base_height < base_min_z + margin
-            ? frame.base_height - (base_min_z + margin)
-            : (frame.base_height > base_max_z - margin
-                ? frame.base_height - (base_max_z - margin) : 0.0);
+    // plot area inside the box, leaving margins for the labels
+    const float px = box.x + 55, py = box.y + 24, pw = box.width - 65, ph = box.height - 44;
+    auto toPixel = [&](double tt, double vv) {
+        return Vector2{float(px + (tt - t0) / (t1 - t0) * pw),
+                       float(py + (hi - vv) / (hi - lo) * ph)};
+    };
 
-    const double min_x = base_min_x + shift_x;
-    const double max_x = base_max_x + shift_x;
-    const double min_z = base_min_z + shift_z;
-    const double max_z = base_max_z + shift_z;
+    if (lo < 0 && hi > 0) DrawLineV(toPixel(t0, 0), toPixel(t1, 0), LIGHTGRAY);   // zero line
 
-    if (min_z <= 0.0 && max_z >= 0.0) {
-        draw_list->AddLine(
-            project({min_x, 0.0}, origin, size, min_x, max_x, min_z, max_z),
-            project({max_x, 0.0}, origin, size, min_x, max_x, min_z, max_z),
-            IM_COL32(110, 115, 125, 255), 2.0F);
-    }
-    for (const auto& body : frame.bodies) {
-        if (body.outline.size() < 3) continue;
-        std::vector<ImVec2> polygon;
-        polygon.reserve(body.outline.size());
-        for (const auto& point : body.outline) {
-            polygon.push_back(project(point, origin, size,
-                                      min_x, max_x, min_z, max_z));
-        }
-        const bool is_foot = body.name == "foot";
-        const ImU32 fill = is_foot
-            ? IM_COL32(85, 190, 115, 220)
-            : IM_COL32(45, 105, 175, 220);
-        draw_list->AddConvexPolyFilled(polygon.data(),
-                                       static_cast<int>(polygon.size()), fill);
-        draw_list->AddPolyline(polygon.data(), static_cast<int>(polygon.size()),
-                               IM_COL32(180, 215, 255, 255),
-                               ImDrawFlags_Closed, 2.0F);
-    }
-    for (const auto& link : frame.links) {
-        draw_list->AddLine(
-            project(link.start, origin, size, min_x, max_x, min_z, max_z),
-            project(link.end, origin, size, min_x, max_x, min_z, max_z),
-            IM_COL32(74, 163, 255, 255), 8.0F);
-    }
-    for (const auto& joint : frame.joints) {
-        draw_list->AddCircleFilled(
-            project(joint, origin, size, min_x, max_x, min_z, max_z),
-            7.0F, IM_COL32(255, 195, 64, 255));
-    }
-    for (const auto& contact : frame.contacts) {
-        draw_list->AddCircleFilled(
-            project(contact, origin, size, min_x, max_x, min_z, max_z),
-            5.0F, IM_COL32(80, 220, 120, 255));
-    }
-    ImGui::InvisibleButton("planar_canvas", size);
-    ImGui::End();
-}
-
-void drawTelemetry(const Frame& frame, bool& paused, bool& reset_requested) {
-    ImGui::Begin("Simulation");
-    ImGui::Text("Robot: %s", frame.robot_name.c_str());
-    ImGui::Text("Time: %.3f s", frame.time);
-    ImGui::Text("Step: %d", frame.step);
-    ImGui::Text("Base height: %.3f m", frame.base_height);
-    if (frame.simulation_finished) {
-        ImGui::TextColored(ImVec4(0.35F, 0.9F, 0.45F, 1.0F),
-                           "Simulation complete - full history is shown below");
-    }
-    if (ImGui::Button(paused ? "Resume" : "Pause")) paused = !paused;
-    ImGui::SameLine();
-    if (ImGui::Button("Reset")) reset_requested = true;
-
-    ImGui::SeparatorText("Actuated joints");
-    if (ImGui::BeginTable("joint_telemetry", 4,
-                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
-        ImGui::TableSetupColumn("Joint");
-        ImGui::TableSetupColumn("q [rad]");
-        ImGui::TableSetupColumn("qdot [rad/s]");
-        ImGui::TableSetupColumn("tau [Nm]");
-        ImGui::TableHeadersRow();
-        for (const auto& joint : frame.telemetry) {
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(0);
-            ImGui::TextUnformatted(joint.name.c_str());
-            ImGui::TableSetColumnIndex(1);
-            ImGui::Text("%.3f", joint.position);
-            if (std::isfinite(joint.minimum) && std::isfinite(joint.maximum) &&
-                joint.maximum > joint.minimum) {
-                const float fraction = static_cast<float>(std::clamp(
-                    (joint.position - joint.minimum) /
-                        (joint.maximum - joint.minimum), 0.0, 1.0));
-                ImGui::ProgressBar(fraction, {-1.0F, 3.0F}, "");
-            }
-            ImGui::TableSetColumnIndex(2);
-            ImGui::Text("%.3f", joint.velocity);
-            ImGui::TableSetColumnIndex(3);
-            ImGui::Text("%.3f", joint.torque);
-        }
-        ImGui::EndTable();
-    }
-    ImGui::End();
-}
-
-template<typename ImplType>
-void recordHistory(const Frame& frame, ImplType& impl) {
-    if (frame.step < impl.last_recorded_step) {
-        impl.histories.clear();
-        impl.last_recorded_step = -1;
-    }
-    if (frame.step == impl.last_recorded_step) return;
-
-    for (const auto& joint : frame.telemetry) {
-        auto& history = impl.histories[joint.name];
-        history.time.push_back(static_cast<float>(frame.time));
-        history.position.push_back(static_cast<float>(joint.position));
-        history.velocity.push_back(static_cast<float>(joint.velocity));
-    }
-    impl.last_recorded_step = frame.step;
-}
-
-void drawTimePlot(const char* id, const std::vector<float>& time,
-                  const std::vector<float>& values, const char* y_label) {
-    constexpr float left_margin = 62.0F;
-    constexpr float right_margin = 12.0F;
-    constexpr float top_margin = 22.0F;
-    constexpr float bottom_margin = 34.0F;
-    constexpr int grid_divisions = 4;
-
-    ImGui::PushID(id);
-    const ImVec2 origin = ImGui::GetCursorScreenPos();
-    const ImVec2 available = ImGui::GetContentRegionAvail();
-    const ImVec2 total_size(std::max(available.x, 300.0F), 210.0F);
-    const ImVec2 plot_min(origin.x + left_margin, origin.y + top_margin);
-    const ImVec2 plot_max(origin.x + total_size.x - right_margin,
-                          origin.y + total_size.y - bottom_margin);
-    ImDrawList* draw_list = ImGui::GetWindowDrawList();
-
-    draw_list->AddRectFilled(plot_min, plot_max, IM_COL32(24, 28, 36, 255));
-
-    float min_time = time.empty() ? 0.0F : time.front();
-    float max_time = time.empty() ? 1.0F : time.back();
-    if (max_time - min_time < 1.0e-6F) max_time = min_time + 1.0F;
-
-    float min_value = -1.0F;
-    float max_value = 1.0F;
-    if (!values.empty()) {
-        const auto bounds = std::minmax_element(values.begin(), values.end());
-        min_value = *bounds.first;
-        max_value = *bounds.second;
-        if (max_value - min_value < 1.0e-5F) {
-            const float padding = std::max(0.1F, std::abs(min_value) * 0.1F);
-            min_value -= padding;
-            max_value += padding;
-        } else {
-            const float padding = (max_value - min_value) * 0.1F;
-            min_value -= padding;
-            max_value += padding;
-        }
+    // long logs: skip samples so we draw about two points per pixel
+    const std::size_t stride = std::max<std::size_t>(1, t.size() / std::size_t(2 * pw));
+    Vector2 prev = toPixel(t[0], v[0]);
+    for (std::size_t k = stride; k < t.size() + stride - 1; k += stride) {
+        const std::size_t i = std::min(k, t.size() - 1);
+        const Vector2 cur = toPixel(t[i], v[i]);
+        DrawLineEx(prev, cur, 2.0f, kPlotColor);
+        prev = cur;
     }
 
-    char label[64];
-    for (int division = 0; division <= grid_divisions; ++division) {
-        const float fraction = static_cast<float>(division) / grid_divisions;
-        const float x = plot_min.x + fraction * (plot_max.x - plot_min.x);
-        const float y = plot_max.y - fraction * (plot_max.y - plot_min.y);
-        draw_list->AddLine({x, plot_min.y}, {x, plot_max.y},
-                           IM_COL32(70, 75, 85, 150));
-        draw_list->AddLine({plot_min.x, y}, {plot_max.x, y},
-                           IM_COL32(70, 75, 85, 150));
-
-        std::snprintf(label, sizeof(label), "%.2f",
-                      min_time + fraction * (max_time - min_time));
-        const ImVec2 x_size = ImGui::CalcTextSize(label);
-        draw_list->AddText({x - x_size.x * 0.5F, plot_max.y + 5.0F},
-                           IM_COL32(190, 195, 205, 255), label);
-
-        std::snprintf(label, sizeof(label), "%.3f",
-                      min_value + fraction * (max_value - min_value));
-        const ImVec2 y_size = ImGui::CalcTextSize(label);
-        draw_list->AddText({plot_min.x - y_size.x - 6.0F,
-                            y - y_size.y * 0.5F},
-                           IM_COL32(190, 195, 205, 255), label);
-    }
-
-    draw_list->AddText({plot_min.x, origin.y}, IM_COL32(230, 230, 235, 255),
-                       y_label);
-    const char* x_label = "time [s]";
-    const ImVec2 x_label_size = ImGui::CalcTextSize(x_label);
-    draw_list->AddText({(plot_min.x + plot_max.x - x_label_size.x) * 0.5F,
-                        plot_max.y + 20.0F},
-                       IM_COL32(230, 230, 235, 255), x_label);
-
-    if (values.size() > 1 && time.size() == values.size()) {
-        std::vector<ImVec2> points;
-        points.reserve(values.size());
-        for (std::size_t index = 0; index < values.size(); ++index) {
-            const float x_fraction =
-                (time[index] - min_time) / (max_time - min_time);
-            const float y_fraction =
-                (values[index] - min_value) / (max_value - min_value);
-            points.push_back({
-                plot_min.x + x_fraction * (plot_max.x - plot_min.x),
-                plot_max.y - y_fraction * (plot_max.y - plot_min.y),
-            });
-        }
-        draw_list->AddPolyline(points.data(), static_cast<int>(points.size()),
-                               IM_COL32(255, 195, 64, 255), 0, 2.0F);
-    }
-
-    ImGui::InvisibleButton("plot", total_size);
-    ImGui::PopID();
-}
-
-template<typename ImplType>
-void drawJointPlots(const Frame& frame, const ImplType& impl) {
-    ImGui::Begin("Joint plots");
-    ImGui::TextUnformatted("Complete rendered simulation history");
-
-    if (ImGui::BeginTabBar("joint_plot_tabs")) {
-        for (const auto& joint : frame.telemetry) {
-            const auto history_it = impl.histories.find(joint.name);
-            if (history_it == impl.histories.end()) continue;
-            const auto& history = history_it->second;
-
-            if (ImGui::BeginTabItem(joint.name.c_str())) {
-                drawTimePlot("position", history.time, history.position,
-                             "q [rad]");
-                drawTimePlot("velocity", history.time, history.velocity,
-                             "qdot [rad/s]");
-                ImGui::Text("Latest: q = %.4f rad, qdot = %.4f rad/s",
-                            joint.position, joint.velocity);
-                ImGui::EndTabItem();
-            }
-        }
-        ImGui::EndTabBar();
-    }
-    ImGui::End();
+    DrawText(TextFormat("%+.3f", hi), int(box.x) + 4, int(py) - 4, 12, DARKGRAY);
+    DrawText(TextFormat("%+.3f", lo), int(box.x) + 4, int(py + ph) - 8, 12, DARKGRAY);
+    DrawText(TextFormat("%.2f s", t0), int(px), int(py + ph) + 6, 12, GRAY);
+    DrawText(TextFormat("%.2f s", t1), int(px + pw) - 40, int(py + ph) + 6, 12, GRAY);
 }
 
 }  // namespace
 
-Visualizer::Visualizer() : impl_(std::make_unique<Impl>()) {}
-Visualizer::~Visualizer() { shutdown(); }
-Visualizer::Visualizer(Visualizer&&) noexcept = default;
-Visualizer& Visualizer::operator=(Visualizer&&) noexcept = default;
+// ------------------------------------------------------------ lifecycle ----
 
-bool Visualizer::init() { return init(Config{}); }
-
-bool Visualizer::init(const Config& config) {
-    if (impl_->window != nullptr) return true;
-    glfwSetErrorCallback(glfwErrorCallback);
-    if (glfwInit() == GLFW_FALSE) return false;
-    impl_->glfw_initialized = true;
-
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
-    impl_->window = glfwCreateWindow(config.width, config.height,
-                                     config.title.c_str(), nullptr, nullptr);
-    if (impl_->window == nullptr) { shutdown(); return false; }
-
-    glfwMakeContextCurrent(impl_->window);
-    glfwSwapInterval(config.vsync ? 1 : 0);
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGui::StyleColorsDark();
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-    if (!ImGui_ImplGlfw_InitForOpenGL(impl_->window, true) ||
-        !ImGui_ImplOpenGL3_Init("#version 130")) {
-        shutdown();
-        return false;
-    }
-    impl_->imgui_initialized = true;
-    return true;
+bool Visualizer::init(const std::string& title, int width, int height) {
+    SetTraceLogLevel(LOG_WARNING);
+    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
+    InitWindow(width, height, title.c_str());
+    open_ = IsWindowReady();
+    if (open_) SetTargetFPS(60);
+    return open_;
 }
 
-void Visualizer::shutdown() {
-    if (!impl_) return;
-    if (impl_->imgui_initialized) {
-        ImGui_ImplOpenGL3_Shutdown();
-        ImGui_ImplGlfw_Shutdown();
-        ImGui::DestroyContext();
-        impl_->imgui_initialized = false;
-    }
-    if (impl_->window != nullptr) {
-        glfwDestroyWindow(impl_->window);
-        impl_->window = nullptr;
-    }
-    if (impl_->glfw_initialized) {
-        glfwTerminate();
-        impl_->glfw_initialized = false;
-    }
+bool Visualizer::shouldClose() const { return !open_ || WindowShouldClose(); }
+
+void Visualizer::close() {
+    if (open_) CloseWindow();
+    open_ = false;
 }
 
-bool Visualizer::shouldClose() const {
-    return !impl_ || impl_->window == nullptr ||
-           glfwWindowShouldClose(impl_->window) != 0;
-}
+// ---------------------------------------------------------------- frame ----
 
-Commands Visualizer::render(const Frame& frame) {
+Commands Visualizer::draw(const Scene& scene) {
     Commands commands;
-    if (!impl_ || impl_->window == nullptr || !impl_->imgui_initialized)
-        return commands;
+    handleInput(commands);
+    if (commands.reset_requested) history_.clear();
+    record(scene);
 
-    glfwPollEvents();
-    ImGui_ImplOpenGL3_NewFrame();
-    ImGui_ImplGlfw_NewFrame();
-    ImGui::NewFrame();
-    bool reset_requested = false;
-    recordHistory(frame, *impl_);
-    drawTelemetry(frame, impl_->paused, reset_requested);
-    drawPlanarLeg(frame);
-    drawJointPlots(frame, *impl_);
+    BeginDrawing();
+    ClearBackground({245, 245, 245, 255});
+    drawWorld(scene);
+    drawPanel(scene);
+    drawPlots(scene);
+    EndDrawing();
 
-    ImGui::Render();
-    int width = 0, height = 0;
-    glfwGetFramebufferSize(impl_->window, &width, &height);
-    glViewport(0, 0, width, height);
-    glClearColor(0.08F, 0.09F, 0.12F, 1.0F);
-    glClear(GL_COLOR_BUFFER_BIT);
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-    glfwSwapBuffers(impl_->window);
-
-    commands.paused = impl_->paused;
-    commands.reset_requested = reset_requested;
+    commands.paused = paused_;
     return commands;
+}
+
+void Visualizer::handleInput(Commands& commands) {
+    if (IsKeyPressed(KEY_SPACE)) paused_ = !paused_;
+    if (IsKeyPressed(KEY_R))     commands.reset_requested = true;
+    if (IsKeyPressed(KEY_ONE))   plot_signal_ = 0;
+    if (IsKeyPressed(KEY_TWO))   plot_signal_ = 1;
+    if (IsKeyPressed(KEY_THREE)) plot_signal_ = 2;
+
+    // orbit with left or right drag, zoom with the wheel
+    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
+        const Vector2 d = GetMouseDelta();
+        yaw_   += 0.005 * d.x;
+        pitch_  = std::clamp(pitch_ + 0.005 * d.y, -1.5, 1.5);
+    }
+    distance_ = std::clamp(distance_ * (1.0 - 0.1 * GetMouseWheelMove()), 0.3, 20.0);
+}
+
+// Keep one sample per new sim time; a jump back in time means the sim was reset.
+void Visualizer::record(const Scene& scene) {
+    if (!history_.empty() && scene.time < history_.back().t) history_.clear();
+    if (!history_.empty() && scene.time == history_.back().t) return;
+
+    Sample s{scene.time, {}, {}, {}};
+    for (const JointValue& j : scene.joints) {
+        s.q.push_back(j.q);
+        s.qdot.push_back(j.qdot);
+        s.tau.push_back(j.tau);
+    }
+    history_.push_back(std::move(s));
+    while (history_.front().t < scene.time - kPlotWindow) history_.pop_front();
+}
+
+// --------------------------------------------------------------- 3D view ----
+
+void Visualizer::drawWorld(const Scene& scene) const {
+    // camera orbits the robot base
+    const Vector3 target = scene.boxes.empty()
+        ? Vector3{0, 0, 0} : toRay(scene.boxes.front().world_T_box.topRightCorner<3,1>());
+    Camera3D camera{};
+    camera.target   = target;
+    camera.position = {
+        target.x + float(distance_ * std::cos(pitch_) * std::cos(yaw_)),
+        target.y + float(distance_ * std::sin(pitch_)),
+        target.z + float(distance_ * std::cos(pitch_) * std::sin(yaw_))};
+    camera.up         = {0, 1, 0};
+    camera.fovy       = 45.0f;
+    camera.projection = CAMERA_PERSPECTIVE;
+
+    BeginMode3D(camera);
+
+    // ground plane + grid at z = ground_height
+    rlPushMatrix();
+    rlTranslatef(0, float(scene.ground_height), 0);
+    DrawPlane({0, 0, 0}, {20, 20}, {225, 225, 225, 255});
+    DrawGrid(80, 0.25f);
+    rlPopMatrix();
+
+    // world axes: x red, y green, z blue
+    DrawLine3D(toRay({0, 0, 0}), toRay({0.3, 0, 0}), RED);
+    DrawLine3D(toRay({0, 0, 0}), toRay({0, 0.3, 0}), GREEN);
+    DrawLine3D(toRay({0, 0, 0}), toRay({0, 0, 0.3}), BLUE);
+
+    // bodies as boxes in their own frame
+    for (std::size_t i = 0; i < scene.boxes.size(); ++i) {
+        const Box& b = scene.boxes[i];
+        pushPose(b.world_T_box);
+        const float sx = float(b.size.x()), sy = float(b.size.y()), sz = float(b.size.z());
+        DrawCube({0, 0, 0}, sx, sy, sz, kBodyColors[i % 4]);
+        DrawCubeWires({0, 0, 0}, sx, sy, sz, DARKGRAY);
+        rlPopMatrix();
+    }
+
+    // joints and the links between them
+    for (std::size_t i = 0; i < scene.joint_origins.size(); ++i) {
+        DrawSphere(toRay(scene.joint_origins[i]), 0.015f, ORANGE);
+        if (i > 0)
+            DrawLine3D(toRay(scene.joint_origins[i - 1]), toRay(scene.joint_origins[i]), BLACK);
+    }
+
+    // contact points: red while touching the ground
+    for (const Contact& c : scene.contacts)
+        DrawSphere(toRay(c.position), 0.01f, c.touching ? RED : GRAY);
+
+    EndMode3D();
+}
+
+// ------------------------------------------------------------ 2D overlay ----
+
+void Visualizer::drawPanel(const Scene& scene) const {
+    const int x = 15;
+    int y = 15;
+    DrawRectangle(5, 5, 420, 120 + 24 * int(scene.joints.size()), {255, 255, 255, 220});
+
+    const char* status = scene.finished ? "FINISHED" : (paused_ ? "PAUSED" : "RUNNING");
+    DrawText(TextFormat("t = %.3f s   step %d   %s", scene.time, scene.step, status),
+             x, y, 20, BLACK);
+    y += 28;
+    DrawText("SPACE pause   R reset   1/2/3 plot   drag orbit   wheel zoom",
+             x, y, 14, DARKGRAY);
+    y += 30;
+
+    DrawText("joint", x, y, 18, DARKGRAY);
+    DrawText("q", x + 140, y, 18, DARKGRAY);
+    DrawText("qdot", x + 230, y, 18, DARKGRAY);
+    DrawText("tau", x + 320, y, 18, DARKGRAY);
+    y += 26;
+    for (const JointValue& j : scene.joints) {
+        DrawText(j.name.c_str(), x, y, 18, BLACK);
+        DrawText(TextFormat("%+.3f", j.q),    x + 140, y, 18, BLACK);
+        DrawText(TextFormat("%+.3f", j.qdot), x + 230, y, 18, BLACK);
+        DrawText(TextFormat("%+.2f", j.tau),  x + 320, y, 18, BLACK);
+        y += 24;
+    }
+}
+
+// One small plot per joint, stacked on the right, of the selected signal.
+void Visualizer::drawPlots(const Scene& scene) const {
+    const int n = int(scene.joints.size());
+    if (n == 0 || history_.size() < 2) return;
+
+    const float w = 420, h = 150, gap = 10;
+    const float x0 = float(GetScreenWidth()) - w - 10;
+
+    std::vector<double> t, v;
+    for (const Sample& s : history_) t.push_back(s.t);
+
+    for (int j = 0; j < n; ++j) {
+        v.clear();
+        for (const Sample& s : history_) {
+            const std::vector<double>& signal =
+                plot_signal_ == 0 ? s.q : plot_signal_ == 1 ? s.qdot : s.tau;
+            v.push_back(j < int(signal.size()) ? signal[j] : 0.0);
+        }
+        const Rectangle box{x0, 10 + j * (h + gap), w, h};
+        plotSeries(box, t, v,
+                   TextFormat("%s  %s", scene.joints[j].name.c_str(), kSignalNames[plot_signal_]));
+    }
+}
+
+// --------------------------------------------------------- PNG on exit ----
+
+bool Visualizer::savePlot(const Utils::SimLog& log, const std::string& png_path) const {
+    if (!open_ || log.t.size() < 2) return false;
+
+    const int n = int(log.q.front().size());
+    const int cols = 2, rows = (n + cols - 1) / cols;
+    const int cell_w = 700, cell_h = 220, pad = 10, header = 40;
+    const int width  = cols * cell_w + (cols + 1) * pad;
+    const int height = header + rows * (cell_h + pad) + pad;
+
+    // draw into an off-screen texture instead of the window
+    RenderTexture2D target = LoadRenderTexture(width, height);
+    if (!IsRenderTextureValid(target)) return false;
+
+    BeginTextureMode(target);
+    ClearBackground(RAYWHITE);
+    DrawText(TextFormat("Generalized coordinates q   t = %.2f .. %.2f s   (%d samples)",
+                        log.t.front(), log.t.back(), int(log.t.size())),
+             pad, 12, 20, BLACK);
+
+    std::vector<double> v(log.t.size());
+    for (int i = 0; i < n; ++i) {
+        for (std::size_t k = 0; k < log.t.size(); ++k) v[k] = log.q[k][i];
+        const std::string name =
+            i < int(log.names.size()) ? log.names[i] : "q[" + std::to_string(i) + "]";
+        const Rectangle box{float(pad + (i % cols) * (cell_w + pad)),
+                            float(header + (i / cols) * (cell_h + pad)),
+                            float(cell_w), float(cell_h)};
+        plotSeries(box, log.t, v, name.c_str());
+    }
+    EndTextureMode();
+
+    // OpenGL textures are stored bottom-up, so flip before saving
+    Image image = LoadImageFromTexture(target.texture);
+    ImageFlipVertical(&image);
+    const bool ok = ExportImage(image, png_path.c_str());
+    UnloadImage(image);
+    UnloadRenderTexture(target);
+    return ok;
 }
 
 }  // namespace Visualizer

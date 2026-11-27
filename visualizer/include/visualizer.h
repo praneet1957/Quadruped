@@ -1,94 +1,90 @@
 #ifndef QUADRUPED_VISUALIZER_H
 #define QUADRUPED_VISUALIZER_H
 
+// 3D visualizer built on raylib, in two halves:
+//   1. makeScene(state, robot) : robot model + state -> Scene   (this file, Eigen only)
+//   2. Visualizer::draw(scene) : Scene -> pixels + key/mouse     (visualizer.cpp, raylib)
+// See scene.h for the Scene types and the controls.
+
+#include "scene.h"
 #include "model.h"
 #include "sim.h"
 
-#include <memory>
-#include <string>
-#include <vector>
-
 namespace Visualizer {
 
-struct PlanarPoint { double x = 0.0; double z = 0.0; };
-struct PlanarSegment { PlanarPoint start; PlanarPoint end; };
+// Walk the chain root -> last body, place every body and contact point in the world.
+template<typename RobotType>
+Scene makeScene(const Utils::SimState& state, const RobotType& robot,
+                double ground_height = 0.0) {
+    Scene scene;
+    scene.time          = state.t;
+    scene.step          = state.step;
+    scene.ground_height = ground_height;
 
-struct PlanarBody {
-    std::string name;
-    std::vector<PlanarPoint> outline;
-};
+    std::vector<int> chain;
+    Model::rootToSiteChain(robot, chain);
 
-struct JointTelemetry {
-    std::string name;
-    double position = 0.0;
-    double velocity = 0.0;
-    double torque = 0.0;
-    double minimum = 0.0;
-    double maximum = 0.0;
-};
+    Eigen::Matrix4d world_T_joint = Eigen::Matrix4d::Identity();
+    for (int joint_id : chain) {
+        Model::Joint joint = robot.joints.at(joint_id);   // copy: update() writes into it
+        joint.update(state.q);
+        world_T_joint = world_T_joint * joint.T_curr;
+        scene.joint_origins.push_back(world_T_joint.topRightCorner<3,1>());
 
-struct Frame {
-    std::string robot_name;
-    double time = 0.0;
-    int step = 0;
-    double base_height = 0.0;
-    bool simulation_finished = false;
-    bool fixed_base_pose = false;
-    std::vector<PlanarBody> bodies;
-    std::vector<PlanarSegment> links;
-    std::vector<PlanarPoint> joints;
-    std::vector<PlanarPoint> contacts;
-    std::vector<JointTelemetry> telemetry;
-};
+        const Model::Body& body = robot.bodies.at(joint.child_body_id);
+        const Eigen::Matrix4d world_T_body = world_T_joint * body.joint_T_body;
+        scene.boxes.push_back({body.name, world_T_body, body.bb_dim});
 
-struct Commands {
-    bool paused = false;
-    bool reset_requested = false;
-};
+        for (const Model::ContactPoint& pt : body.contact_pts) {
+            const Eigen::Vector3d p =
+                (world_T_body * pt.pos.homogeneous()).head<3>();
+            scene.contacts.push_back({p, p.z() < ground_height});
+        }
 
-class Visualizer {
-public:
-    struct Config {
-        std::string title = "Quadruped - Planar Leg";
-        int width = 1600;
-        int height = 900;
-        bool vsync = true;
-    };
+        if (joint.type == Model::JointType::Free) continue;
+        for (int i = 0; i < joint.DOF; ++i) {
+            const int qk = joint.q_idx + i;     // q layout
+            const int vk = joint.dof_idx[i];    // v layout (qdot, tau)
+            const std::string name = joint.DOF == 1
+                ? joint.name : joint.name + "[" + std::to_string(i) + "]";
+            scene.joints.push_back({name, state.q[qk], state.qdot[vk], state.tau[vk]});
+        }
+    }
+    return scene;
+}
 
-    Visualizer();
-    ~Visualizer();
-    Visualizer(const Visualizer&) = delete;
-    Visualizer& operator=(const Visualizer&) = delete;
-    Visualizer(Visualizer&&) noexcept;
-    Visualizer& operator=(Visualizer&&) noexcept;
+// A label for every entry of q, for plots and CSV headers.
+// 1-DOF joints use the joint name ("knee"); a Free joint gives
+// "hip.x hip.y hip.z hip.qw hip.qx hip.qy hip.qz"; other multi-DOF joints add the
+// axis read from the screw axis ([w; v]): "j.x" for translation, "j.rz" for rotation.
+template<typename RobotType>
+std::vector<std::string> coordinateNames(const RobotType& robot) {
+    std::vector<std::string> names(robot.nq);
+    for (int k = 0; k < robot.nq; ++k) names[k] = "q[" + std::to_string(k) + "]";
 
-    bool init();
-    bool init(const Config& config);
-    void shutdown();
-    bool shouldClose() const;
-    Commands render(const Frame& frame);
-
-    template<int DOF>
-    Commands render(const Utils::SimState& state,
-                    const Model::Robot<DOF>& robot);
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-};
-
-namespace Detail {
-template<int DOF>
-Frame makeFrame(const Utils::SimState& state,
-                const Model::Robot<DOF>& robot);
-
-template<int DOF>
-Frame makeFrame(const Utils::SimState& state,
-                const Model::Robot<DOF>& robot,
-                const Eigen::VectorXd& fixed_base_q);
-}  // namespace Detail
+    const char* axis[] = {"x", "y", "z"};
+    const char* free_names[] = {"x", "y", "z", "qw", "qx", "qy", "qz"};
+    for (const auto& [id, joint] : robot.joints) {
+        if (joint.type == Model::JointType::Free) {
+            for (int i = 0; i < 7; ++i)
+                names[joint.q_idx + i] = joint.name + "." + free_names[i];
+            continue;
+        }
+        for (int i = 0; i < joint.DOF; ++i) {
+            std::string name = joint.name;
+            if (joint.DOF > 1) {
+                const Eigen::VectorXd s = joint.screw_axis.col(i);
+                const bool rotation = s.head<3>().norm() > 1e-9;
+                Eigen::Index a;
+                (rotation ? s.head<3>() : s.tail<3>()).cwiseAbs().maxCoeff(&a);
+                name += std::string(".") + (rotation ? "r" : "") + axis[a];
+            }
+            names[joint.q_idx + i] = name;
+        }
+    }
+    return names;
+}
 
 }  // namespace Visualizer
 
-#include "../src/visualizer.hpp"
 #endif
