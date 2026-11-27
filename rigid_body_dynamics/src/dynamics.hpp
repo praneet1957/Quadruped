@@ -89,7 +89,7 @@ Eigen::MatrixXd RigidBodyDynamics<RobotType>::computeKinematicJacobian(RobotType
     for(const int joint_id : chain){
         const auto& joint       = robo.joints.at(joint_id);
         // world_T_joint           = world_T_joint * joint.T_curr;
-        Eigen::MatrixXd J_joint = Utils::Adj(joint.world_T_joint) * joint.screw_axis;
+        Eigen::MatrixXd J_joint = Utils::Adj(joint.world_T_joint) * joint.S;
         for(int k = 0; k < joint.dof_idx.size(); k++) {
             J.col(joint.dof_idx[k]) = J_joint.col(k);
         }
@@ -171,11 +171,11 @@ Eigen::VectorXd RigidBodyDynamics<RobotType>::inverseDynamics(const Eigen::Vecto
             V_prev            = V.col(parent_body_id);
             V_dot_prev        = V_dot.col(parent_body_id);
         }
-        V.col(child_body_id)  = joint.screw_axis*qdot.segment(joint.dof_idx.front(),joint.DOF) 
+        V.col(child_body_id)  = joint.S*qdot.segment(joint.dof_idx.front(),joint.DOF) 
                                 + Utils::Adj(joint.T_curr.inverse())*V_prev; 
-        V_dot.col(child_body_id) = joint.screw_axis*qddot.segment(joint.dof_idx.front(),joint.DOF)
+        V_dot.col(child_body_id) = joint.S*qddot.segment(joint.dof_idx.front(),joint.DOF)
                                    + Utils::Adj(joint.T_curr.inverse())*V_dot_prev 
-                                   + Utils::ad(V.col(child_body_id))*joint.screw_axis*qdot.segment(joint.dof_idx.front(),joint.DOF);
+                                   + Utils::ad(V.col(child_body_id))*joint.S*qdot.segment(joint.dof_idx.front(),joint.DOF);
     }
 
     std::reverse(chain.begin(), chain.end());
@@ -191,7 +191,7 @@ Eigen::VectorXd RigidBodyDynamics<RobotType>::inverseDynamics(const Eigen::Vecto
         F.col(child_body_id)    +=      I_spatial*V_dot.col(child_body_id) 
                                         - Utils::ad(V.col(child_body_id)).transpose()*I_spatial*V.col(child_body_id) 
                                         - F_ext.col(child_body_id);
-        tau.segment(joint.dof_idx.front(), joint.DOF)  = F.col(child_body_id).transpose()*joint.screw_axis;
+        tau.segment(joint.dof_idx.front(), joint.DOF)  = F.col(child_body_id).transpose()*joint.S;
         if (parent_body_id != robo.root_id)
             F.col(parent_body_id) += Utils::Adj(joint.T_curr.inverse()).transpose()*F.col(child_body_id);
     }

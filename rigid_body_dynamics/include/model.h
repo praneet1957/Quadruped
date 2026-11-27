@@ -50,6 +50,7 @@ namespace Model{
         Eigen::MatrixXd screw_axis;                 // S = [[w,v]]
         Eigen::Matrix4d T_curr;                     // T from child to parent p_T_c
         Eigen::Matrix4d world_T_joint;              // T from joint to world frame
+        Eigen::MatrixXd S;
 
         std::vector<double> friction;               // F, T depending on the joint
         std::vector<double> q_min, q_max;           // range of q, need not be set 
@@ -60,6 +61,14 @@ namespace Model{
             for(int i = 0; i < DOF; i++){
                 q[i] = q_val[dof_idx[i]];
                 T_curr =  T_curr * Utils::expMap(screw_axis.col(i), q[i]);
+            }
+
+            // S_i = Adj(P_i^-1) * screw_i,  P_i = exp(s_{i+1}q_{i+1})...exp(s_{n-1}q_{n-1})
+            S.resize(6, DOF);
+            Eigen::Matrix4d P = Eigen::Matrix4d::Identity();
+            for(int i = DOF - 1; i >= 0; --i){
+                S.col(i) = Utils::Adj(P.inverse()) * screw_axis.col(i);
+                P = Utils::expMap(screw_axis.col(i), q[i]) * P;
             }
         }
 
