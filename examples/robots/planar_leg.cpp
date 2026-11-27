@@ -43,9 +43,6 @@ void run() {
 
             if (flg_paused || flg_finished) continue;
 
-            // F_Ext should come for environment
-            Eigen::MatrixXd F_ext = computeExternalTorques(robot_leg, sim_state.q, sim_state.qdot);
-
             // tau from the controller
             {
                 std::lock_guard<std::mutex> lock(m_control);
@@ -55,16 +52,20 @@ void run() {
             // sim state
             {
                 std::lock_guard<std::mutex> lock(m_state);
-            
-                integrator.step(sim_state.q, 
-                    sim_state.qdot, 
-                    sim_state.qddot, 
+
+                // Contact forces depend on (q, qdot), so they are recomputed
+                // at every RK4 stage instead of being held fixed over the step.
+                integrator.step(sim_state.q,
+                    sim_state.qdot,
+                    sim_state.qddot,
                     tau,
-                    F_ext,
+                    Eigen::MatrixXd(),   // contact is computed inside f
                     [&](const Eigen::VectorXd& q,
                         const Eigen::VectorXd& qdot,
                         const Eigen::VectorXd& tau,
-                        const Eigen::MatrixXd& F_ext){
+                        const Eigen::MatrixXd& /*unused*/){
+                            const Eigen::MatrixXd F_ext =
+                                computeExternalTorques(robot_leg, q, qdot);
                             return rbdl.forwardDynamics(q, qdot, tau, F_ext);
                     },
                     sim_config.dt);

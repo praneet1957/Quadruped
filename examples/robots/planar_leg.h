@@ -149,8 +149,11 @@ Model::Robot<DOF> buildPlanarLeg() {
     };
 
     hip.q   = std::vector<double>(6,0.0);
-    hip.screw_axis.resize(6,6);
-    hip.screw_axis.setIdentity();
+    // Twists are [w; v]. Keep q = [x, y, z, rx, ry, rz]:
+    // columns 0-2 translate (rows 3-5), columns 3-5 rotate (rows 0-2).
+    hip.screw_axis = Eigen::MatrixXd::Zero(6,6);
+    hip.screw_axis.block<3,3>(3,0).setIdentity();
+    hip.screw_axis.block<3,3>(0,3).setIdentity();
 
     planar_leg.joints[hip.id]            = hip;
     planar_leg.graph[planar_leg.root_id] = {-10,-10, hip.id};
@@ -169,7 +172,7 @@ Model::Robot<DOF> buildPlanarLeg() {
     knee.T              = Eigen::Matrix4d::Identity();
     knee.T.topRightCorner<3,1>() << l_thigh , 0.0, 0.0 ;  // offset from hip to knee along x
     knee.screw_axis     = Eigen::Matrix<double,6,1>::Zero();
-    knee.screw_axis(5)  = 1.0;      // revolute about z
+    knee.screw_axis(2)  = 1.0;      // revolute about z ([w; v])
     knee.T_curr         = knee.T;   // initialise to rest pose
     knee.q_min          = {-M_PI};
     knee.q_max          = {M_PI};
@@ -193,7 +196,7 @@ Model::Robot<DOF> buildPlanarLeg() {
     ankle.T              = Eigen::Matrix4d::Identity();
     ankle.T.topRightCorner<3,1>() = Eigen::Vector3d(l_lower, 0.0, 0.0);  // offset from hip to ankle along x
     ankle.screw_axis     = Eigen::Matrix<double,6,1>::Zero();
-    ankle.screw_axis(5)  = 1.0;       // revolute about z
+    ankle.screw_axis(2)  = 1.0;       // revolute about z ([w; v])
     ankle.T_curr         = ankle.T;   // initialise to rest pose
     ankle.q_min          =  {-M_PI/3};
     ankle.q_max          =  {M_PI/3};
