@@ -49,7 +49,7 @@ Model::Joint makeRevoluteJoint(int id, int parent_body_id,
     joint.T_curr = joint.T;
     joint.world_T_joint = Eigen::Matrix4d::Identity();
     joint.screw_axis = Eigen::Matrix<double, 6, 1>::Zero();
-    joint.screw_axis(5, 0) = 1.0;
+    joint.screw_axis(2, 0) = 1.0;   // revolute about z ([w; v])
     joint.q = {0.0};
     joint.q_min = {-M_PI};
     joint.q_max = {M_PI};
@@ -93,7 +93,7 @@ Model::Robot<1> makeVerticalSlider(double mass = 2.0) {
     joint.T_curr = joint.T;
     joint.world_T_joint = Eigen::Matrix4d::Identity();
     joint.screw_axis = Eigen::Matrix<double, 6, 1>::Zero();
-    joint.screw_axis(2, 0) = 1.0;
+    joint.screw_axis(5, 0) = 1.0;   // prismatic along z ([w; v])
     joint.q = {0.0};
     joint.q_min = {-10.0};
     joint.q_max = {10.0};
@@ -110,8 +110,8 @@ Utils::Twist spatialFiniteDifference(const Eigen::Matrix4d& minus,
     const Eigen::Matrix4d spatial_hat = derivative *
         ((plus + minus) * 0.5).inverse();
     Utils::Twist result;
-    result.head<3>() = spatial_hat.topRightCorner<3, 1>();
-    result.tail<3>() << spatial_hat(2, 1), spatial_hat(0, 2),
+    result.tail<3>() = spatial_hat.topRightCorner<3, 1>();
+    result.head<3>() << spatial_hat(2, 1), spatial_hat(0, 2),
                         spatial_hat(1, 0);
     return result;
 }
@@ -233,7 +233,7 @@ TEST(ContactForce, IsZeroAboveGroundAndUpwardDuringPenetration) {
     q << -0.1;
     const Utils::Twist wrench =
         dynamics.computeContactSpatialForceOnBody(0, q, qdot);
-    EXPECT_NEAR(wrench[2], 100.0, 1.0e-9);
-    EXPECT_TRUE(wrench.tail<3>().isZero(1.0e-12));
+    EXPECT_NEAR(wrench[5], 100.0, 1.0e-9);
+    EXPECT_TRUE(wrench.head<3>().isZero(1.0e-12));
 }
 }  // namespace

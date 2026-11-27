@@ -96,14 +96,14 @@ Eigen::MatrixXd RigidBodyDynamics<RobotType>::computeKinematicJacobian(RobotType
     }
     // std::cout<< "Jacobian: " << std::endl << J << std::endl;
 
-    // Include this conversion only if J.headRows<3>() must equal
+    // Include this conversion only if J.bottomRows<3>() must equal
     // the site's actual world-frame linear velocity.
     // const Eigen::Matrix4d world_T_site =
     //     obtainSitePose(robo, qpos, site);
 
-    // J.topRows<3>() -=
+    // J.bottomRows<3>() -=
     //     Utils::skew(world_T_site.topRightCorner<3,1>()) *
-    //     J.bottomRows<3>()
+    //     J.topRows<3>()
 
     return J;
 }
@@ -166,7 +166,7 @@ Eigen::VectorXd RigidBodyDynamics<RobotType>::inverseDynamics(const Eigen::Vecto
             // Initialization of V_0 and V_dot_0
             V_prev            = Eigen::Vector<double,6>::Zero();
             V_dot_prev        = Eigen::Vector<double,6>::Zero();
-            V_dot_prev[2]     = -gravity;
+            V_dot_prev[5]     = -gravity;   // linear z in [w; v]
         } else {
             V_prev            = V.col(parent_body_id);
             V_dot_prev        = V_dot.col(parent_body_id);
@@ -232,8 +232,8 @@ Utils::Twist RigidBodyDynamics<RobotType>::computeContactSpatialForceOnBody( con
     }
 
     Utils::Twist wrench;
-    wrench.head<3>() = F_total;
-    wrench.tail<3>() = tau_total;
+    wrench.head<3>() = tau_total;   // [tau; f] pairs with [w; v]
+    wrench.tail<3>() = F_total;
 
     Utils::Adjoint Adj_jb = Utils::Adj(body.joint_T_body);
     wrench                = Adj_jb.transpose()*wrench;

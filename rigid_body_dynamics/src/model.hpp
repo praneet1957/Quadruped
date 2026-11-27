@@ -32,13 +32,14 @@ namespace Model{
         const Eigen::Matrix3d I_joint =
             I_com + body.mass * c_cross * c_cross.transpose();
 
-        // Spatial vectors use [v; omega]. The linear velocity is measured
+        // Spatial vectors use [omega; v]. The linear velocity is measured
         // at the joint origin and c is the joint-to-COM displacement.
+        // I_spatial = [[I_joint, m[c]], [m[c]^T, m*1]]
         I_spatial = Eigen::Matrix<double,6,6>::Zero();
-        I_spatial.topLeftCorner<3,3>() =
+        I_spatial.topLeftCorner<3,3>()     = I_joint;
+        I_spatial.topRightCorner<3,3>()    = body.mass * c_cross;
+        I_spatial.bottomLeftCorner<3,3>()  = -body.mass * c_cross;
+        I_spatial.bottomRightCorner<3,3>() =
             body.mass * Eigen::Matrix3d::Identity();
-        I_spatial.topRightCorner<3,3>() = -body.mass * c_cross;
-        I_spatial.bottomLeftCorner<3,3>() = body.mass * c_cross;
-        I_spatial.bottomRightCorner<3,3>() = I_joint;
     }
 }

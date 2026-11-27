@@ -3,7 +3,7 @@
 #include "Eigen/Dense"
 
 namespace Utils {
-// 6-vector: [v; w] — linear first, then angular
+// 6-vector: [w; v] — angular first, then linear
 // This is the screw axis ξ
 using Twist = Eigen::Matrix<double, 6, 1>;
 
@@ -28,8 +28,8 @@ inline Eigen::Matrix3d skew(const Eigen::Vector3d& w) {
 // The exponential map: se(3) → SE(3)
 // For revolute joint: xi = [ω; -ω×p], theta = joint angle
 inline SE3 expMap(const Twist& xi, double theta) { // check this function once
-    Eigen::Vector3d w = xi.tail<3>();   // linear_part
-    Eigen::Vector3d v = xi.head<3>();   // axis
+    Eigen::Vector3d w = xi.head<3>();   // angular part (axis)
+    Eigen::Vector3d v = xi.tail<3>();   // linear part
 
     SE3 T = SE3::Identity();
 
@@ -62,8 +62,8 @@ inline se3 hat(const Eigen::MatrixXd& xi) {
     for(int i = 0; i < xi.cols(); ++i) {
         Twist twist = xi.col(i);
         se3 Xi = se3::Identity();
-        Xi.topLeftCorner<3,3>()  = skew(twist.tail<3>());   // ω× — now tail
-        Xi.topRightCorner<3,1>() = twist.head<3>();  
+        Xi.topLeftCorner<3,3>()  = skew(twist.head<3>());   // ω×
+        Xi.topRightCorner<3,1>() = twist.tail<3>();          // v
         X = X * Xi;
     }
     return X;
@@ -72,20 +72,20 @@ inline se3 hat(const Eigen::MatrixXd& xi) {
 // inverse of the hat 
 inline Twist vee(const se3& Xi) {
     Twist xi;
-    xi.head<3>() = Xi.topRightCorner<3,1>();                         // v
-    xi.tail<3>() = Eigen::Vector3d(Xi(2,1), Xi(0,2), Xi(1,0));       // ω
+    xi.tail<3>() = Xi.topRightCorner<3,1>();                         // v
+    xi.head<3>() = Eigen::Vector3d(Xi(2,1), Xi(0,2), Xi(1,0));       // ω
     return xi;
 }
 
 // Lie-algebra adjoint (spatial motion cross-product operator).
-// For twists ordered as V = [v; w], ad(V) * U is the Lie bracket [V, U].
+// For twists ordered as V = [w; v], ad(V) = [[w×, 0], [v×, w×]] and ad(V) * U is the Lie bracket [V, U].
 inline Adjoint ad(const Twist& V) {
-    const Eigen::Vector3d v = V.head<3>();
-    const Eigen::Vector3d w = V.tail<3>();
+    const Eigen::Vector3d v = V.tail<3>();
+    const Eigen::Vector3d w = V.head<3>();
 
     Adjoint result = Adjoint::Zero();
     result.topLeftCorner<3,3>()     = skew(w);
-    result.topRightCorner<3,3>()    = skew(v);
+    result.bottomLeftCorner<3,3>()  = skew(v);
     result.bottomRightCorner<3,3>() = skew(w);
     return result;
 }
@@ -95,9 +95,10 @@ inline Adjoint Adj(const SE3& T){
     Eigen::Matrix3d R        = T.topLeftCorner<3,3>();
     Eigen::Vector3d p        = T.topRightCorner<3,1>();
     Adjoint adj       = Adjoint::Zero();
-    adj.topLeftCorner<3,3>()     = R;                   // linear-linear
-    adj.topRightCorner<3,3>()    = skew(p) * R;  // linear-angular coupling
-    adj.bottomRightCorner<3,3>() = R;                   // angular-angular
+    // For [w; v]: Adj = [[R, 0], [[p]R, R]]
+    adj.topLeftCorner<3,3>()     = R;                   // angular-angular
+    adj.bottomLeftCorner<3,3>()  = skew(p) * R;         // linear-angular coupling
+    adj.bottomRightCorner<3,3>() = R;                   // linear-linear
     return adj;
 }
 

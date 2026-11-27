@@ -47,7 +47,7 @@ namespace Model{
 
         std::string name;
         Eigen::Matrix4d T;                          // T from child to parent p_T_c at q=0
-        Eigen::MatrixXd screw_axis;                 // S = [[v,w]]
+        Eigen::MatrixXd screw_axis;                 // S = [[w,v]]
         Eigen::Matrix4d T_curr;                     // T from child to parent p_T_c
         Eigen::Matrix4d world_T_joint;              // T from joint to world frame
 
@@ -80,7 +80,7 @@ namespace Model{
 
     struct Site{
         int attached_body_id=-2;      
-        Eigen::MatrixXd screw_axis;   // S = [[v,w]]
+        Eigen::MatrixXd screw_axis;   // S = [[w,v]]
         Eigen::Matrix4d T;            // in body frame
     };
 
