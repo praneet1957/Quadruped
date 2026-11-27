@@ -2,10 +2,6 @@
 
 using namespace Dynamics;
 
-double GROUND_REFERENCE = 0.0;
-double CONTACT_KP = 100.0;
-double CONTACT_KD = 0.0;
-
 template<typename RobotType>
 RigidBodyDynamics<RobotType>::RigidBodyDynamics()
     : gravity(-9.8)
@@ -213,17 +209,43 @@ Utils::Twist RigidBodyDynamics<RobotType>::computeContactSpatialForceOnBody( con
     Eigen::Vector3d F_total(0.0, 0.0, 0.0);
     Eigen::Vector3d tau_total(0.0, 0.0, 0.0);
 
+    // Spatial twist of the body V_s = [w_s; v_s] (v_s is the velocity of the
+    // body point at the world origin). Only computed if something touches. 
+    bool have_twist = false;
+    Utils::Twist V_s = Utils::Twist::Zero();
+
     for(const Model::ContactPoint&  pt : body.contact_pts){
         Eigen::Vector4d pt_hom(pt.pos[0],pt.pos[1],pt.pos[2],1.0);
-        Eigen::Vector4d pt_world= world_T_body*pt_hom;
-        Eigen::Vector3d F_world(0.0, 0.0, 0.0);
+        Eigen::Vector3d p_world = (world_T_body*pt_hom).head<3>();
 
-        if (pt_world[2] < GROUND_REFERENCE ){
-            F_world[2] =  -CONTACT_KP * (pt_world[2]-GROUND_REFERENCE) - CONTACT_KD * qdot[joint.dof_idx.back()]; // damping term
-        } else {
-            continue;
+        const double penetration = contact.ground_height - p_world[2];
+        if (penetration <= 0.0) continue;
+
+        if (!have_twist) {
+            Model::Site body_site;
+            body_site.attached_body_id = body_id;
+            body_site.T = Eigen::Matrix4d::Identity();
+            V_s = computeKinematicJacobian(robo, q, body_site) * qdot;
+            have_twist = true;
         }
-        
+
+        // world velocity of the contact point: p_dot = v_s + w_s x p
+        const Eigen::Vector3d p_dot =
+            V_s.tail<3>() + V_s.head<3>().cross(p_world);
+
+        // normal: spring-damper, ground can only push
+        const double f_n = std::max(0.0,
+            contact.kp * penetration - contact.kd * p_dot[2]);
+
+        // tangential: viscous friction capped at the Coulomb cone
+        Eigen::Vector3d v_t(p_dot[0], p_dot[1], 0.0);
+        Eigen::Vector3d f_t = -contact.kd_t * v_t;
+        const double f_t_max = contact.mu * f_n;
+        if (f_t.norm() > f_t_max) f_t *= f_t_max / f_t.norm();
+
+        Eigen::Vector3d F_world = f_t;
+        F_world[2] = f_n;
+
         Eigen::Vector3d F_body = world_R_body.transpose()*F_world;
         Eigen::Vector3d tau    = (pt.pos).cross(F_body);
 
@@ -235,7 +257,7 @@ Utils::Twist RigidBodyDynamics<RobotType>::computeContactSpatialForceOnBody( con
     wrench.head<3>() = tau_total;   // [tau; f] pairs with [w; v]
     wrench.tail<3>() = F_total;
 
-    Utils::Adjoint Adj_jb = Utils::Adj(body.joint_T_body);
+    Utils::Adjoint Adj_jb = Utils::Adj(body.joint_T_body.inverse());
     wrench                = Adj_jb.transpose()*wrench;
 
     return wrench;

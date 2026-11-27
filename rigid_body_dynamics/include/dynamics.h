@@ -1,14 +1,26 @@
 #ifndef DYNAMICS
 #define DYNAMICS
 
+#include <algorithm>
 #include "model.h"
 #include "utilities.h"
 
-namespace Dynamics{   
-    template<typename RobotType>                                                                                       
+namespace Dynamics{
+    // Penalty ground contact (per contact point), ground plane z = ground_height, normal +z
+    struct ContactParams {
+        double ground_height = 0.0;
+        double kp            = 1.0e4;   // normal stiffness [N/m]
+        double kd            = 50.0;    // normal damping   [N s/m]
+        double mu            = 0.8;     // Coulomb friction coefficient
+        double kd_t          = 100.0;   // tangential viscous gain [N s/m], capped by mu * f_n
+    };
+
+    template<typename RobotType>
     class RigidBodyDynamics {
-    
+
         public:
+            ContactParams contact;
+
             RigidBodyDynamics();
 
             ~RigidBodyDynamics();
