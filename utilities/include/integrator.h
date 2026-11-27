@@ -37,8 +37,12 @@ public:
               const Eigen::MatrixXd& F_ext,
               const stepFn& f,
               double dt) override
-    {   
-        q_dot  += dt * q_ddot;   
+    {
+        // Semi-implicit (symplectic) Euler: velocity first, then position
+        // with the updated velocity. Keeps energy bounded for mechanical
+        // systems, unlike explicit Euler which slowly gains energy.
+        q_ddot = f(q, q_dot, tau, F_ext);
+        q_dot += dt * q_ddot;
         q     += dt * q_dot;
     }
 };
